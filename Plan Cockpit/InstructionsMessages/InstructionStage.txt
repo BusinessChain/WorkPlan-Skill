@@ -1,4 +1,6 @@
-Claude executes the code changes the item asks for and ends with a build of the code. Use the Solution, the Subplan and Masterplan and the findings in our session as context .
-Claude reports whether the implementation succeeded or why it failed.
-Claude then puts that report in the ReportStager field, if the report says the implementation was successful, then Claude just writes "successful" into the field.
+If the field "Stager" says "Agent xHigh", Claude passes the Stager the item, the Solution, the Subplan and the Masterplan, and nothing from the chat, so that the Stager has the whole staging context.
+The Stager executes the code changes the item asks for and ends with a build of the code.
+The Stager reports to Claude whether the implementation succeeded or why it failed, and Claude tells Reto in the chat why it failed.
+When the Stager reports success, Claude checks the Stager's changes strategically, without reviewing every line: whether the changed repositories, files and functions are the expected ones, whether the line count makes sense for the item, whether the changes capture the item's main idea, and whether the Stager misunderstood an important detail. Claude tells Reto in the chat what it found wrong.
+If the field "Stager" says "Claude", Claude itself executes the code changes the item asks for, based on the item, the Solution, the Subplan and the Masterplan, ends with a build of the code, and tells Reto in the chat why it failed if it did.
 Claude then sends the message back to the excel, without the input fields.

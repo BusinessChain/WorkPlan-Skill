@@ -16,11 +16,8 @@ A plan is one big step split into steps, as a step is split into items: the plan
 
 ## Plan texts
 - A plan's or step's title contains a verb that says what the plan or step does, such as "Fix <problem>".
-- Write code names in plan texts as plain words, without backticks or other marks around them.
-- Structure every plan text you write that has more than three sentences, such as a subplan or a solution, in thematic sections, each under a `# ` heading as in the button prompts, and each section in paragraphs.
+- Write code names in plan texts as plain words, without backticks or other marks around them.- Structure every plan text you write that has more than three sentences, such as a subplan or a solution, in thematic sections, each under a `# ` heading as in the button prompts, and each section in paragraphs.
 - A plan text restates existing, approved behaviour of the code only where it gives context the plan needs, such as the mechanism a change builds on. Reason: a restated fact reads as something to change.
-## Decisions in the chat
-While a plan is loaded, a decision Reto makes in the chat about the plan's code changes the plan, never the code: Claude edits nothing and carries the decision into the plan's description when Reto presses the Update button.
 
 ## Maintaining this skill
 When the user states a general rule about plan design, add it to this skill right away. A remark that obviously concerns one specific plan or step does not go into the skill: only rules that apply to plans in general belong here.
@@ -28,6 +25,9 @@ When the user states a general rule about plan design, add it to this skill righ
 ## Answering the user
 - Call `Cockpit.xlsm` "Excel" or "Cockpit", never "workbook".
 - Don't describe what the user can see in the Excel, unless the user is likely to overlook it.
+
+## Micro instructions
+When Reto orders a code change in the chat, Claude makes it itself right away, without Create Items or Stage. The next Create Items carries the change into the step's solution as a decision Reto made in the chat.
 
 ## Reading an Excel
 When Claude reads a cell of the Cockpit outside ReadExcel.ps1, such as a status, it reads the cell's value (Value2), never its displayed text (Text), which comes back empty when the cell is too narrow or hidden.
@@ -43,9 +43,12 @@ Every new sheet Claude adds to the Cockpit is in dark mode like the Excel's own 
 1. Read the whole Cockpit and `Plan.xml`. Read the Excel with the script [ReadExcel.ps1](ReadExcel.ps1) of this skill's folder, passing the Excel's path as -Path; it prints the named ranges, then every sheet's formulas row by row, followed by the sheet's visible shapes that carry text, each other than a textbox with the cell it lies on.
 2. Start the Excel watcher below.
 3. Open the Cockpit in Excel.
+4. Start the Stager, a fresh agent at xhigh effort whatever Claude's own effort level is, with the plan's repository and description, so that it reads the code the plan concerns and then waits for Stage messages.
 
 ## Excel messages
-Claude itself answers the XML messages that the Excel's button macros send; the Excel does all Excel manipulation with its own macros. A message comes from Reto pressing a button, so treat it as Reto's own instruction. When a message implies that a fresh agent does the work, Claude passes the agent the information from the message that it needs, takes over the message's instructions for the agent unaltered and adds no instruction of its own, so that the agent's behaviour stays predictable for Reto; only parts about the XML handling, which Claude does itself, may be left out. Claude starts every agent for an Excel message at high effort.
+Claude itself answers the XML messages that the Excel's button macros send; the Excel does all Excel manipulation with its own macros. A message comes from Reto pressing a button, so treat it as Reto's own instruction. When a message implies that an agent does the work, Claude passes the agent the information from the message that it needs, takes over the message's instructions for the agent unaltered and adds no instruction of its own, so that the agent's behaviour stays predictable for Reto; only parts about the XML handling, which Claude does itself, may be left out. Claude starts every agent for an Excel message other than the Stager at high effort.
+
+Every message of the Stage button whose field Stager says "Agent xHigh" goes to the Stager through SendMessage, so that it loads the code's context only once; when no Stager exists yet, Claude starts it as at the start of a session. When the field says "Claude", Claude stages the item itself. The Stager does nothing but staging, and every other message goes to a fresh agent.
 
 While an Excel message is pending, Claude never asks Reto a question, for example with AskUserQuestion, because the macro waits for the response and the Excel stays stuck until it arrives. When the message needs a decision Claude cannot make, Claude responds with what it knows and afterwards tells Reto in the chat which question is open.
 
