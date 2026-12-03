@@ -1,0 +1,3 @@
+Reto stopped the staging of the item in the field "ItemName" of the step in the field "StepName".
+Claude stops whoever implements the item, the agent it handed the item to or its own work on it, so that nobody writes the file of the field "FinishedFile" anymore.
+Claude responds at once with the element StopStaging without fields.
