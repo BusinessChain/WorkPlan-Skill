@@ -1,35 +1,17 @@
-<?xml version="1.0" encoding="utf-8"?><Plan><Name>Bound uploads and widen inbound connections</Name><Description># Goal
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Widen inbound connections</Name><Description># Goal
 
-A reachable BToken node serves many more inbound peers, because most nodes, such as phones behind NAT, can only dial out, while its upload stays bounded.
+A reachable BToken node serves many more inbound peers, because most nodes, such as phones behind NAT, can only dial out.
 
 # Inbound connections
 
-BToken allows about 250 inbound connections by default instead of 32. Once uploads are bounded by the upload slots below, upload no longer grows with the number of peers.
+BToken allows about 250 inbound connections instead of 32. Each peer costs about 1 MB of receive buffer, so 250 peers take about 260 MB.
 
-# Upload slots
+Uploads stay unbounded, and this is accepted: each served block that is new to the peer refunds that peer's request budget, so the uploads to syncing peers are not capped. An earlier design bounded uploads with upload slots, buffer pools, a slow pool and downloads only from outbound peers, but each fix of a review brought new mechanisms and new problems, so it was dropped in favour of this simpler state.
 
-The node serves block uploads to only a fixed number of peers at the same time, so that its total upload is capped while a single peer, such as one in its initial sync, still gets full speed. A request that arrives while all upload slots are busy is refused at once, so that the peer asks another peer, instead of being served slowly, because a slow upload ties the peer up and triggers the re-request after 5 seconds, which costs a duplicate upload.
+# Transfer deadline
 
-The number of upload slots follows from the node's upload bandwidth: each upload should finish within the 5 seconds of the re-request, so the upload slots are the upload bandwidth times 5 seconds divided by the 1 MB block size. The default assumes a modest upload of 10 Mbit/s, which gives about 6 upload slots.
+Sending a message and receiving a message's payload each get a deadline that grows with the payload's length: 60 seconds per megabyte, with a small minimum for tiny messages, which demands only about 140 kbit/s. When the deadline passes, the socket closes. When receiving, the deadline follows the length that the message header states before the payload arrives, so a segment that is not full gets a shorter deadline than a full one.
 
-# Configuration
+The deadline is this loose in both directions because peers on very slow connections, such as farmers in Africa on rural 2G or 3G, must still be able to sync, while they need not be able to mine, and a node must not cut its own downloads, especially when no faster peers are available. Still, no peer that drips a payload or stops reading can hold a connection forever.
 
-The user can configure the number of inbound connections and the number of upload slots, so that the defaults run on standard devices while server grade devices raise both. The number of outbound connections stays fixed at 8, because every outbound connection takes an inbound slot of another node.
-
-BTokenCore stores both numbers and offers RPC commands to read and set them. The GUI sets them in the view of the network components.
-
-# Buffer pools
-
-The 1 MB buffer moves from the peer into the network, as buffer pools: one buffer pool for inbound peers with one buffer per upload slot, and a separate buffer pool of 8 buffers for outbound peers, both built by the same code. The separate pool for outbound peers keeps our block downloads from them working even when inbound attackers hold the whole inbound pool. Only these block-sized buffers are pooled. A peer takes a buffer from its buffer pool before it serves a block, and when we request a block from a peer, the request takes a buffer from that peer's buffer pool to receive the block, as segment downloads already allocate their buffer at request time. The buffer goes back to its buffer pool afterwards, so the buffers of the inbound pool are the upload slots themselves and bound both the upload and its memory.
-
-Every other message of a peer, requested or not, still arrives in the peer's own buffer, which now only needs the size of the largest message other than a block, the headers message. Unrequested messages must never take a pooled buffer, because slow attackers could otherwise hold all pooled buffers and block every honest download.
-
-An inbound attacker that drips a requested block can hold a pooled buffer until its request times out and we disconnect it. This is accepted, because it ends on its own and attackers only get our requests while we still lack a block.
-
-# Payload deadline
-
-Reading a message's payload gets its own deadline: if the payload is not complete within the request timeout, the socket closes and a pooled buffer goes back to its buffer pool. Today the heartbeat skips its timeout check while a peer drips a payload, so such a peer survives until the pong timeout of about 20 minutes.
-
-# Inbound module in the GUI
-
-The GUI's graphics are designed only after the code is implemented. Already decided: the inbound module shows one nozzle per buffer of the inbound buffer pool, each on a swiveling socket. A nozzle's beam points to the peer that holds its buffer and, like the pipes of the outbound connections, vanishes at the panel border as the chain rail does, so the peers themselves are not drawn and a switch to another peer shows as the nozzle swiveling.</Description><Steps><Step><Number>1</Number><Name></Name><Description></Description><Committed>false</Committed></Step></Steps></Plan>
+Today the heartbeat skips its timeout check while a peer drips a payload, and sending waits up to 20 minutes, so such a peer survives until the pong timeout of about 20 minutes.</Description><Repository>C:\Users\reto\source\repos\BTokenCore</Repository><Steps><Step><Number>1</Number><Name></Name><Description></Description><Committed>false</Committed></Step></Steps></Plan>
