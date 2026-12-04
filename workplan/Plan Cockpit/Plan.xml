@@ -1,35 +1,35 @@
-<?xml version="1.0" encoding="utf-8"?><Plan><Name>Move the network into the mining machine</Name><Description># Goal
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Bound uploads and widen inbound connections</Name><Description># Goal
 
-The BToken network moves into MiningView, into the space to the left of the converter, so that the machine shows how transactions and blocks from the peers reach the converter. The Bitcoin network gets no such structure for now. Which views the components hold, and what becomes of NetworksView, is decided later.
+A reachable BToken node serves many more inbound peers, because most nodes, such as phones behind NAT, can only dial out, while its upload stays bounded.
 
-# Network manifold
+# Inbound connections
 
-The BToken network is drawn as a manifold, modeled on a ventilation distribution box: a sheet metal box with one outlet per peer connection. From each outlet a smaller pipe reaches outward and vanishes at the panel border, as the chain rail does.
+BToken allows about 250 inbound connections by default instead of 32. Once uploads are bounded by the upload slots below, upload no longer grows with the number of peers.
 
-# PoolGuard
+# Upload slots
 
-A flexible insulated duct, the PoolGuard, connects the manifold with the converter. It will hold the view where the user configures the TX pool's policies, once BTokenCore makes useful policies configurable.
+The node serves block uploads to only a fixed number of peers at the same time, so that its total upload is capped while a single peer, such as one in its initial sync, still gets full speed. A request that arrives while all upload slots are busy is refused at once, so that the peer asks another peer, instead of being served slowly, because a slow upload ties the peer up and triggers the re-request after 5 seconds, which costs a duplicate upload.
 
-# Transactions
+The number of upload slots follows from the node's upload bandwidth: each upload should finish within the 5 seconds of the re-request, so the upload slots are the upload bandwidth times 5 seconds divided by the 1 MB block size. The default assumes a modest upload of 10 Mbit/s, which gives about 6 upload slots.
 
-Chips representing transactions follow the pipes from the peers through the manifold and the PoolGuard into the converter.
+# Configuration
 
-# Blocks
+The user can configure the number of inbound connections and the number of upload slots, so that the defaults run on standard devices while server grade devices raise both. The number of outbound connections stays fixed at 8, because every outbound connection takes an inbound slot of another node.
 
-Blocks from peers travel through the same pipes as miniature blocks, pass through the converter into the glass container, and, once inserted into the chain, are printed and moved onto the rail like self mined blocks, so blocks need no path of their own. An invalid block is purged at the point where the code rejects it, so the drawing stays consistent with the code.
+BTokenCore stores both numbers and offers RPC commands to read and set them. The GUI sets them in the view of the network components.
 
-# Turbo mode
+# Buffer pools
 
-During a sync, the printer's speed follows the queue of downloaded blocks, so that printing never holds up the rail, and settles back to normal once the chain has caught up.</Description><Steps><Step><Number>1</Number><Name>Place components</Name><Description>Draw the network manifold, its peer pipes and the PoolGuard.</Description><Committed>false</Committed><Implementation><Name>Place components</Name><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Solution># Context
+The 1 MB buffer moves from the peer into the network, as buffer pools: one buffer pool for inbound peers with one buffer per upload slot, and a separate buffer pool of 8 buffers for outbound peers, both built by the same code. The separate pool for outbound peers keeps our block downloads from them working even when inbound attackers hold the whole inbound pool. Only these block-sized buffers are pooled. A peer takes a buffer from its buffer pool before it serves a block, and when we request a block from a peer, the request takes a buffer from that peer's buffer pool to receive the block, as segment downloads already allocate their buffer at request time. The buffer goes back to its buffer pool afterwards, so the buffers of the inbound pool are the upload slots themselves and bound both the upload and its memory.
 
-This step only places the new components in MiningView.axaml; NetworksView, its column in MainWindow and the movement of transactions and blocks stay untouched and belong to later steps. The components go into the free space to the left of the converter in GridMining, about 220 wide and 390 high at zoom 1, between the bottoms of the Bitcoin blocks and the tops of the BToken blocks, widening to about 250 level with the tanks.
+Every other message of a peer, requested or not, still arrives in the peer's own buffer, which now only needs the size of the largest message other than a block, the headers message. Unrequested messages must never take a pooled buffer, because slow attackers could otherwise hold all pooled buffers and block every honest download.
 
-The manifold belongs to the BToken network, because the transactions it feeds reach the BToken TX pool in the converter. Its peers come from the entry of MainViewModel.Networks whose Name is BToken, a Network with an ObservableCollection Peers that Network.Update keeps in step with the node.
+An inbound attacker that drips a requested block can hold a pooled buffer until its request times out and we disconnect it. This is accepted, because it ends on its own and attackers only get our requests while we still lack a block.
 
-# Draw components
+# Payload deadline
 
-The manifold is a sheet metal distribution box, modeled on a ventilation distribution box, standing in the free space. Along its left side it carries one round outlet with a rubber collar per peer of the BToken network, generated by an ItemsControl over Peers, so outlets appear and vanish with peer connections. From each outlet a smaller pipe runs to the left and vanishes at the mining panel's left border, as the rail does. On its top the manifold carries a large round collar.
+Reading a message's payload gets its own deadline: if the payload is not complete within the request timeout, the socket closes and a pooled buffer goes back to its buffer pool. Today the heartbeat skips its timeout check while a peer drips a payload, so such a peer survives until the pong timeout of about 20 minutes.
 
-The PoolGuard is a flexible insulated duct of crinkled aluminium foil with metal sleeves at both ends. It rises from the manifold's top collar and bends into the converter's left end, where it joins the converter through a flange.
+# Inbound module in the GUI
 
-All parts follow the drawing rules of the project's CLAUDE.md for light, shadows, borders and overlap, and none of them takes input.</Solution><Items><Item><Number>1</Number><Name>Draw components</Name><Description>Manifold with outlets and pipes per BToken peer, plus PoolGuard duct.</Description><Status>ongoing</Status></Item></Items></Implementation></Step></Steps></Plan>
+The GUI's graphics are designed only after the code is implemented. Already decided: the inbound module shows one nozzle per buffer of the inbound buffer pool, each on a swiveling socket. A nozzle's beam points to the peer that holds its buffer and, like the pipes of the outbound connections, vanishes at the panel border as the chain rail does, so the peers themselves are not drawn and a switch to another peer shows as the nozzle swiveling.</Description><Steps><Step><Number>1</Number><Name></Name><Description></Description><Committed>false</Committed></Step></Steps></Plan>
