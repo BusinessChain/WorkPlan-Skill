@@ -1,11 +1,137 @@
 <?xml version="1.0" encoding="utf-8"?><Plan><Name>Raise inbound limit and halve TX announcements</Name><Description># Goal
 
-A full BToken node accepts up to 500 inbound peer connections instead of 250, and cuts its TX relay traffic, of which TX announcements are the largest part.
+A full BToken node accepts by default up to 500 inbound peer connections instead of 250, a limit the user can change, and cuts its TX relay traffic, of which TX announcements are the largest part.
 
 # Inbound limit
 
-CountMaxInboundConnections of NetworkBToken rises from 250 to 500. At 500, the longest wait for a slot rises to about 5 minutes and the worst case memory of the receive buffers to about 128 MB, both acceptable.
+CountMaxInboundConnections of NetworkBToken defaults to 500 instead of 250. At 500, the longest wait for a slot rises to about 5 minutes and the worst case memory of the receive buffers to about 128 MB, both acceptable.
+
+The user sets the limit in the view of the inbound panel, the GUI's panel for inbound peer connections. Like the client setting, which SetClientNextStart in NetworkBToken stores through the RPCServer, the node stores a changed limit and applies it at its next start.
+
+# Slot waits on the requesting node
+
+Today a node checks a peer's slotwait message against SecondsWaitMax, which it derives from its own CountMaxInboundConnections, and disconnects a peer that announces a longer wait. Once nodes set different limits, that would disconnect honest peers that allow more connections. So SecondsWaitMax goes away, and the limit then affects only the local node.
+
+When a peer answers a request for a part with a slotwait message, however long the wait, the node at once asks another peer for the same part. Whichever peer delivers first serves the part, and the node cancels its request to every other peer with a new cancel request message, upon which the serving node releases the slot or the place in its queue. A part that arrives for a request the node has just cancelled, because the peer had already started sending it, is ignored instead of rejected as unrequested; the node remembers the cancelled request apart from the current one for this, and the ignored part does not count against the peer in the node's DOS monitors. A peer that announces a longer wait than the node already has elsewhere is not worth waiting for, and the node looks further.
+
+If every peer announces a wait, the node waits for the shortest one, however long it is.
+
+# Partly assembled blocks
+
+Today a block or a batch of compact blocks is assembled in the BlockMessageBToken of the peer that downloads it, in InventoryItem, BufferItem and IndexItem, so no other peer can continue it. Like a segment, whose partly assembled sweep SynchronizerAccounts keeps in SweepsPartial, a partly assembled block or batch moves to one shared place, so that any peer can deliver its next part. Blocks also take over the segments' fallback: when an assembled block turns out invalid, the node fetches it again from a single peer.
+
+So that a peer sending a bad part cannot force every block into that fallback unpunished, the node records which peer delivered which part. Once the single peer's copy arrives and is valid, the node compares the two copies and disconnects every peer whose part differs. Segments in SweepsPartial, which have the same weakness today, get the same comparison.
+
+# Cancel and DOS accounting on the serving node
+
+Today GetPartMessage raises the requesting peer's DOS level by 1 for each queued request and lowers it only once it has sent the part, so routine cancels would get honest peers disconnected. A cancel request message therefore lowers the level again, but only while the request is still queued, because a request whose slot was granted has already made the serving node load the item, such as serializing a segment. As with the tip block, whose requests GetPartMessage refunds only when they move past HashBlockNewestServed and IndexEndBlockNewestServed, a request is refunded only when it moves past what the serving node last queued or served to that peer, so requesting the same part again after cancelling it uses up the peer's DOS budget. The cancel request message has a DOS monitor of its own.
+
+# Slot waits on the serving node
+
+Today GetPartMessage.Run waits for its slot inside the peer's receive loop, so the serving node reads nothing else from that peer until the slot is granted. A requesting node whose TX request stays unanswered for 60 seconds meanwhile disconnects the honest serving node, and at 500 inbound connections a slot wait reaches about 5 minutes. The wait for the slot moves out of the receive loop, so the serving node keeps reading and answering the peer's other messages, among them a cancel request, while the peer waits for its slot.
+
+# Requests
+
+A node requests each TX from only one peer at first, instead of from every peer that announces it before the TX arrives, so that a TX rarely downloads twice. For every TX being downloaded, the node keeps the list of peers that announced it, until the TX arrives. The list must still exist when QueueTXForRelay runs for the arrived TX.
+
+Outbound peers come first. When an inbound peer announces a TX, the node waits about 2 seconds before requesting it, as Bitcoin Core does, and if an outbound peer announces the TX within that time, the node requests it from the outbound peer. Because every peer announces at random intervals, the first outbound announcer of a TX is effectively a random peer, so the requests spread roughly evenly over the outbound peers without a mechanism of their own.
+
+When the TX has not arrived about 3 seconds after a request, the node also requests it from the next connected peer in the list, so that a peer that announces TXs first and never answers delays each TX by only those seconds instead of 60. Bitcoin Core instead waits 60 seconds before asking the next peer. The node does the same at once when the requested peer disconnects for any reason. The first request stays open, so a TX that arrives late from a slow honest peer is not rejected as unrequested; on a slow connection a TX thus occasionally downloads twice, which costs little at about 160 bytes per TX.
 
 # Announcements
 
-A node announces a TX only to peers that have not announced that TX to it, so that announcement traffic roughly halves. Today QueueTXForRelay queues a TX for every peer whose RangeTXReceived contains it, even for the peer that delivered it.</Description><Repository></Repository><Steps><Step><Number>1</Number><Name></Name><Description></Description><Committed>false</Committed></Step></Steps></Plan>
+A node announces a TX only to peers that have not announced that TX to it, so that announcement traffic roughly halves. Today QueueTXForRelay queues a TX for every peer whose RangeTXReceived contains it, even for the peer that delivered it.
+
+The node keeps no long-lived record for this, unlike the rolling bloom filter of Bitcoin Core, which costs about 0.54 MB per peer. When a TX arrives, QueueTXForRelay skips every peer in that TX's list of announcing peers. A peer that announces the TX after it arrived has its hash removed from its HashesTXQueued, whether or not the hash lies in RangeTXSent.
+
+Full nodes keep asking every peer for the whole range of TX hashes. A simulation of 2,000 nodes showed that covering each range with only a few outbound peers cuts announcements by 50 to 75%, but spreads TXs 2 to 5 times slower and, once 10% of the nodes are malicious, leaves some honest nodes without the TX, while flooding lost none.
+
+# Client with the miner switched on
+
+A client whose miner is switched on needs every TX. Today a client splits the range of TX hashes into disjoint parts, one per peer, so a single malicious peer can hide every TX in its part from the client until a block confirms them. Instead, the hash space is split into eight fixed parts, one per outbound slot, and each peer covers the part of its own slot plus every following part up to and including the part of the next occupied slot. With all slots filled, every part is covered by two different peers, so that an attacker must control both, which happens for about 1% of the parts when 10% of the peers are malicious. A free slot only widens the range of the peer in front of it, so no part is ever left uncovered, and a peer keeps its range as long as its neighbouring slots do not change. The client's share of the TX DOS limit scales with its range per peer. The client then receives every announcement about twice, which adds roughly 20% to its TX traffic, since each TX still downloads only once.
+
+# Client with the miner switched off
+
+A client whose miner is switched off needs only the TXs that touch its own accounts, and every other TX only drives up its data bill. Such a client sends each peer a plain list of the IDs of its accounts, and the peer announces to it only the TXs that spend from or pay to one of them. A phone wallet has only a few accounts, so the list of 20-byte IDs is smaller than a bloom filter and matches exactly; a bloom filter would only add privacy, which BToken leaves to tools outside it. The list has a length limit against abuse, and the client sends a new list when its wallet gains an account.
+
+Without a view of the TX pool, the user of such a client would have to guess the fee, and overpaying costs the poorest users real money. The minimum fee in the feefilter message does not help, because GetFeePerByteMin of PoolTXBToken stays 0 until the TX pool is almost full. So every peer also reports in its feefilter message the fee a TX needs to enter the next block, and the client takes the median of its peers' reports as its fee estimate, so that an attacker, such as a miner hoping for higher fees, must control half of the client's peers to move it.
+
+# Announcement throttle
+
+ThrottleTXAnnouncedToPeer lets a node announce at most 1 MB of TXs per 10 minutes to one peer, slightly less than the full block capacity of 1 MiB per Bitcoin block, so at full load announcements to a peer that never announces back pile up. Since no more than the block capacity can ever be confirmed, the drain only needs to match it: AMOUNT_DRAIN_DOS_PER_10_MINUTES of TXMessage rises to 1.1 MB, just above 1 MiB, while the burst level MAX_LEVEL_ANNOUNCED stays at 1 MB. The DOS limits for TXs a peer sends and for TXs a node serves to a peer drain at the same rate, so that a peer is never disconnected for requesting what it was offered, and the client's share of the TX DOS limit scales with them. The worst case TX traffic rises by about 10%.
+
+# Re-announcement
+
+The GUI re-announces unconfirmed TXs of its own through SendTX, which queues them for every peer. This stays as it is, because it costs only one announcement per peer for the node's own TXs.</Description><Repository></Repository><Steps><Step><Number>7</Number><Name>Fee report</Name><Description>Peers report the next-block fee, and clients take the median.</Description><Committed>false</Committed><Implementation><Name>Fee report</Name><Repository>C:\Users\reto\source\repos\BTokenCore</Repository><Solution># Context
+
+FeeFilterMessage carries one double, the result of GetFeePerByteMin of PoolTXBToken, which stays 0 until the TX pool is fuller than COUNT_BYTES_MAX_POOL minus one block, so it tells a client nothing about the fee a TX needs to enter the next block. RelayTXs of PeerBToken sends it at random intervals of about 60 seconds when it changed from FeeFilterSent, and FeeFilterMessage.Run stores it in FeeFilterReceived. PoolTXBToken ranks its TXs in TXBundlesSortedByFee, highest fee per byte first, each TXBundle with its FeePerByte and CountBytes. A client whose miner is off no longer sees the TX pool, so its user would have to guess the fee.
+
+# Fee report
+
+PoolTXBToken gets a method, exposed through BlockchainBToken like GetFeePerByteMin, that walks TXBundlesSortedByFee in rank order, adding up CountBytes, and returns the FeePerByte of the first bundle that no longer fits into SIZE_BLOCK_MAX, plus FEE_PER_BYTE_INCREMENT, or 0 when the whole TX pool fits into one block.
+
+The payload of FeeFilterMessage grows to two doubles: the minimum fee as today, and that fee for the next block. RelayTXs sends both when either changed, and Run stores the second in a new field of PeerBToken beside FeeFilterReceived.
+
+NetworkBToken gets a method that returns the median of that field over the peers in Peers that have reported one, so that an attacker, such as a miner hoping for higher fees, must control half of the peers to move it. GetSnapshotClient adds it under the key "feePerByteEstimate", from which the GUI can later offer it as the fee.</Solution><Items><Item><Number>1</Number><Name>Fee report</Name><Description>Feefilter carries next-block fee, network exposes the peers' median.</Description><Status>finished</Status></Item></Items></Implementation></Step><Step><Number>6</Number><Name>Account lists</Name><Description>A client without miner receives only its accounts' TXs.</Description><Committed>true</Committed><Implementation><Name>Account lists</Name><Repository>C:\Users\reto\source\repos\BTokenCore</Repository><Solution># Context
+
+A client asks each peer with RangeTXMessage for a range of TX hashes, which the steps Overlap ranges and Slot ranges made cover every part twice, and the peer stores it in RangeTXReceived, which QueueTXForRelay checks. A client whose miner is switched off needs only the TXs that spend from or pay to its own accounts. The accounts are the keys of the node's BToken wallet, MinerBToken.Wallet, whose GetHash160sKey returns their IDs and whose AddKeys adds new ones. The miner runs while Miner.TimerMining is set by StartMining, and StopMining clears it. A TXBToken names its source account in IDAccountSource and the accounts it pays in the IDAccount of its TXOutputP2PKH outputs.
+
+# Account lists
+
+A new message of NetworkBToken, AccountsMessage, carries a VarInt count and that many 20-byte account IDs, at most a constant number of them, such as 100, beyond which it is a protocol violation, with a DOS monitor like RangeTXMessage's. PeerBToken registers it like the other messages. Run stores the IDs as a set in a new field of PeerBToken, IDsAccountReceived. A peer's last message wins: AccountsMessage.Run sets the set, and RangeTXMessage.Run clears it.
+
+QueueTXForRelay queues a TX for a peer whose IDsAccountReceived is set only if the TX's IDAccountSource or the IDAccount of one of its TXOutputP2PKH outputs is in the set, and checks RangeTXReceived only for a peer without such a set.
+
+Miner gets a method that tells whether the miner runs, for the network to read. In client mode, RelayTXs of PeerBToken sends, while the miner is switched off, the IDs of GetHash160sKey with AccountsMessage instead of a range, whenever they differ from the IDs it last sent, so a new account of the wallet reaches every peer on the next heartbeat. While the miner runs, it sends its range as today; switching between the two resends the range or the list, because each replaces the other on the peer. While it sends a list, it scales the peer's TX DOS limit to the share of one part, since only its own TXs arrive, and TXMessageBToken treats a TX that matches none of the IDs the client sent to that peer as a protocol violation of the peer, so a peer cannot fill the client's data bill with TXs it never asked for.</Solution><Items><Item><Number>1</Number><Name>Account lists</Name><Description>New accounts message, relay filter and client sending its list.</Description><Status>finished</Status></Item></Items></Implementation></Step><Step><Number>5</Number><Name>Slot ranges</Name><Description>Give each client peer a stable range by outbound slot.</Description><Committed>true</Committed><Implementation><Name>Slot ranges</Name><Repository>C:\Users\reto\source\repos\BTokenCore</Repository><Solution># Context
+
+In client mode, RelayTXs of PeerBToken gives each peer a range of TX hashes from its index in NetworkBToken.Peers, spanning two of countPeers equal parts, the step Overlap ranges having made the range wrap past the end of the hash space, which RangeTXMessage.IsHashInRange supports. Because the index shifts whenever an earlier peer in the list disconnects, one disconnect changes the ranges of every later peer. A client accepts no inbound connections, so all its peers are outbound.
+
+# Slot ranges
+
+The hash space is split into ConfigurationNetwork.CountMaxOutboundConnections fixed parts, eight by default, one per outbound slot. PeerBToken gets a field for its slot, unset at first. In client mode, the first RelayTXs of a peer takes the lowest slot that no other peer in NetworkBToken.Peers holds, under LOCK_Peers; a peer that leaves Peers frees its slot with it.
+
+On every RelayTXs in client mode, the peer finds, under LOCK_Peers, the next slot after its own, counting cyclically, that another peer in Peers holds. Its range covers its own part plus every following part up to and including the part of that next occupied slot: with all slots filled, two parts; behind a free slot, one more part per free slot; alone, all parts. The range starts at its slot times 2 to the 32 divided by the number of parts and ends at its slot plus the number of covered parts, times 2 to the 32 divided by the number of parts, minus one, truncated to uint, so it wraps past the end of the hash space exactly where needed, and a range of all parts that starts at 0 equals RANGE_WHOLE. This replaces the computation from the index in Peers and the special case for fewer than three peers.
+
+As today, the peer sends its range with RangeTXMessage.SendRangeTX only when it differs from RangeTXSent, and scales its TX DOS limit by the range's width, so a peer's range changes only when the occupation of the slots between its own and the next occupied one changes.</Solution><Items><Item><Number>1</Number><Name>Slot ranges</Name><Description>Client peers take fixed slots and cover up to the next.</Description><Status>finished</Status></Item></Items></Implementation></Step><Step><Number>4</Number><Name>Overlap ranges</Name><Description>A client covers every part of TX hashes twice.</Description><Committed>true</Committed><Implementation><Name>Overlap ranges</Name><Repository>C:\Users\reto\source\repos\BTokenCore</Repository><Solution># Context
+
+In client mode, RelayTXs of PeerBToken gives the peer at index indexPeer of countPeers in NetworkBToken.Peers the range from indexPeer to indexPeer plus 1 of countPeers equal parts of the 32-bit hash space, sends it with RangeTXMessage.SendRangeTX whenever it changes, and scales the peer's TX DOS limit by the range's share. So each part is covered by exactly one peer, and a single malicious peer can hide every TX in its part from the client. RangeTXMessage.IsHashInRange compares the first four bytes of a hash with Start and End and supports no range that wraps past the end of the hash space.
+
+# Overlap ranges
+
+The client's range for each peer spans two consecutive parts instead of one: it starts at indexPeer of countPeers parts, as today, and its End lies two parts further on, minus one, computed modulo 2 to the 32, so the range of the last peer wraps past the end of the hash space onto the first part. Thus every part is covered by two different peers. With fewer than three peers, every peer gets RANGE_WHOLE, because two parts out of one or two would cover the whole space anyway.
+
+RangeTXMessage.IsHashInRange accepts a range whose Start is greater than its End as wrapping: a position lies in it when it is at least Start or at most End. RANGE_WHOLE keeps working unchanged. The full node, which receives the range in RangeTXMessage.Run and checks it with IsHashInRange in QueueTXForRelay, then handles wrapping ranges without further change.
+
+The share that scales the client's TX DOS limit is the range's width, End minus Start in uint arithmetic, which wraps correctly, plus one, divided by 2 to the 32, so it doubles to two parts of countPeers, matching the doubled announcements.</Solution><Items><Item><Number>1</Number><Name>Overlap ranges</Name><Description>Each client range spans two parts, wrapping past the end.</Description><Status>finished</Status></Item></Items></Implementation></Step><Step><Number>3</Number><Name>Raise drain</Name><Description>Let TX announcements drain just above block capacity.</Description><Committed>true</Committed><Implementation><Name>Raise drain</Name><Repository>C:\Users\reto\source\repos\BTokenCore</Repository><Solution># Context
+
+AMOUNT_DRAIN_DOS_PER_10_MINUTES of TXMessage, 1,000,000 bytes, sets the drain of all three TX limits: ThrottleTXAnnouncedToPeer in PeerBToken, the DOS monitor of TXMessage itself, and DOSMonitorTX of GetDataMessage, which limits the TXs a node serves to a peer. The client's share of the TX DOS limit in RelayTXs of PeerBToken scales the same constant. The full block capacity of 1 MiB per Bitcoin block exceeds that drain, so at full load announcements to a peer that never announces back pile up.
+
+# Raise drain
+
+AMOUNT_DRAIN_DOS_PER_10_MINUTES of TXMessage rises to 1,100,000, just above 1 MiB. MAX_LEVEL_ANNOUNCED, the burst level, stays at 1,000,000, and MAX_LEVEL_DOS stays MAX_LEVEL_ANNOUNCED plus MARGIN_LEVEL_DOS. Because every use reads this one constant, the three limits and the client's share keep draining at the same rate without further changes.</Solution><Items><Item><Number>1</Number><Name>Raise drain</Name><Description>AMOUNT_DRAIN_DOS_PER_10_MINUTES of TXMessage rises to 1.1 MB.</Description><Status>finished</Status></Item></Items></Implementation></Step><Step><Number>2</Number><Name>Skip announcers</Name><Description>Never announce a TX back to its announcers.</Description><Committed>true</Committed><Implementation><Name>Skip announcers</Name><Repository>C:\Users\reto\source\repos\BTokenCore</Repository><Solution># Context
+
+The step Request once introduced DownloadsTX in NetworkBToken, which maps the hash of every TX being downloaded to a DownloadTX whose Announcers lists the peers that announced it. TXMessageBToken calls QueueTXForRelay after AddTX and removes the TX's entry from DownloadsTX only afterwards, so the entry still exists in QueueTXForRelay. Today QueueTXForRelay queues the TX in HashesTXQueued of every peer whose RangeTXReceived contains its hash, skipping only peers whose HashesTXRequested still holds the hash, so the delivering peer and every other announcer get the TX announced back. A TX of the node's own, queued by SendTX, has no entry and still goes to every peer.
+
+# Skip announcers
+
+QueueTXForRelay also skips every peer in the Announcers of the TX's entry in DownloadsTX. It takes a snapshot of these peers under LOCK_DownloadsTX before it takes LOCK_Peers, and never holds both locks at once, so it cannot deadlock with RequestTXs of PeerBToken, which takes LOCK_DownloadsTX.
+
+# Unqueue announced
+
+A peer that announces a TX after the TX arrived is no announcer in DownloadsTX, because the entry is gone and GetHashesTXToRequest returns no hash the TX pool holds, so the TX may still sit in that peer's HashesTXQueued. InvMessageBToken.Run therefore removes every MSG_TX hash of the inv from the peer's HashesTXQueued, under its lock, before it filters the hashes by RangeTXSent, so that a hash outside RangeTXSent is removed too. A TX that RelayTXs has already announced to the peer before its inv arrived stays announced; that crossing cannot be avoided.</Solution><Items><Item><Number>1</Number><Name>Skip announcers</Name><Description>QueueTXForRelay skips every peer that announced the arrived TX.</Description><Status>finished</Status></Item><Item><Number>2</Number><Name>Unqueue announced</Name><Description>An inv removes its TX hashes from the peer's queue.</Description><Status>finished</Status></Item></Items></Implementation></Step><Step><Number>1</Number><Name>Request once</Name><Description>Request each TX from one announcer, preferring outbound peers.</Description><Committed>true</Committed><Implementation><Name>Request once</Name><Repository>C:\Users\reto\source\repos\BTokenCore</Repository><Solution># Context
+
+Today InvMessageBToken.Run requests every announced TX hash that GetHashesTXToRequest of BlockchainBToken returns, which is every hash in RangeTXSent that the TX pool lacks, from every peer that announces it, so a TX announced by several peers within one round trip downloads several times. Each request goes into the peer's HashesTXRequested, TXMessageBToken accepts a TX only if its hash is in there, and RelayTXs of PeerBToken disconnects a peer whose request stays unanswered for TIMEOUT_REQUEST_SECONDS, 60 seconds. This step makes the node request each TX from one announcer at a time. The next step, which skips announcers in QueueTXForRelay, builds on the list of announcers this step introduces.
+
+# Request once
+
+NetworkBToken keeps, under a lock of its own, a dictionary from TX hash to a small nested class for each TX being downloaded. It holds the peers that announced the TX, each with the time of its announcement, the peers the TX was requested from, and the time of the last request. A new nested class is needed because no existing structure holds per TX who announced it; it replaces the per-peer duplicate requests.
+
+InvMessageBToken.Run adds the announcing peer to the entry of every hash GetHashesTXToRequest returns, creating the entry if needed, and no longer requests every hash from every announcer.
+
+The node picks the peer to request a TX from by one rule, applied when a peer announces it and on every heartbeat in RelayTXs of each peer: a request is due when none has been sent yet, when the last request is about 3 seconds old without the TX having arrived, or when every requested peer has disconnected or answered with notfound. The candidate is the announcer not yet requested and still connected, outbound announcers first, then inbound announcers whose announcement is at least about 2 seconds old, each group in the order of announcement. So an inbound announcement waits about 2 seconds, and an outbound peer that announces the TX meanwhile is preferred. The peer whose heartbeat finds itself the candidate of a due TX sends the getdata for all such hashes at once and enters them into its HashesTXRequested; an outbound peer that is the first announcer is requested at once within InvMessageBToken.Run, so the common case adds no heartbeat delay. The two delays become constants of NetworkBToken next to the existing ones.
+
+Earlier requests stay open: a TX that arrives later from a slow honest peer still finds its hash in that peer's HashesTXRequested, and AddTX rejects the duplicate with a ProtocolException that TXMessageBToken already catches. The disconnect after TIMEOUT_REQUEST_SECONDS stays.
+
+TXMessageBToken removes the TX's entry once the TX has arrived, whether AddTX accepts it or not, after QueueTXForRelay has run, so the entry still exists there; a client, which does not call QueueTXForRelay, removes it the same way. NotFoundMessageBToken, which already removes the hash from HashesTXRequested, marks the entry so that the next candidate's request is due at once.
+
+When a peer disconnects, it leaves every entry, and an entry without any announcer left is removed. For this, the line in the receive loop's finally block of Peer that removes the peer from Network.Peers becomes a call to a new virtual method of Network that removes the peer, which NetworkBToken overrides to also clean the entries. This one virtual method costs little and is the only place that learns of every disconnect, whatever its cause, such as eviction, a timeout or a closed socket.</Solution><Items><Item><Number>1</Number><Name>Request once</Name><Description>Track announcers per TX, request one, hedge after seconds.</Description><Status>finished</Status></Item></Items></Implementation></Step></Steps></Plan>
