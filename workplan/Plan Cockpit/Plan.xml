@@ -1,1 +1,39 @@
-<?xml version="1.0" encoding="utf-8"?><Plan><Name></Name><Description></Description><Repository></Repository><Steps><Step><Number>1</Number><Name></Name><Description></Description><Committed>false</Committed></Step></Steps></Plan>
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Serve peers fairly</Name><Description># Goal
+
+BTokenCore serves account segments and blocks to its peers so that every requesting peer has the same right to the node's service, without the node relying on any knowledge about the peer, and so that no attacker can exhaust the node's memory or lock honest peers out. The one thing the node can split fairly among peers it knows nothing about is the time it serves each of them.
+
+# Send slots
+
+BTokenCore already holds at most 8 segment sends at the same time, through a semaphore shared by all peers. Blocks and compact blocks take no slot, because a block is at most 1 MiB and a new block must not wait behind segments.
+
+# Time slots
+
+A peer that gets a send slot keeps it for a fixed slot time of 5 seconds, a protocol constant every peer knows. A short slot time keeps the node responsive: even with all 250 inbound peers waiting for the 8 slots, a new peer gets its first turn within about 2.6 minutes, while a peer's long-run share of service does not depend on the slot time. 5 seconds still leave a peer with a one second round trip most of its slot, which 1 second would not. Within its slot time, the node serves the peer's segment requests one after another. When the slot time has elapsed, the node takes the slot back and gives it to the next waiting peer; if no peer is waiting, the current peer gets another slot. A peer that is still reading a part when its slot time ends is disconnected, and its inbound slot becomes free for its reconnect.
+
+# Queue
+
+A segment request that has to wait for a slot is answered at once with the time at which its slot is expected to start, so the requester's 60 second request timeout does not drop the node while the request waits in the queue. When a waiting peer disconnects, its request leaves the queue, so the node never serializes a segment for a peer that is gone.
+
+# DOS accounting
+
+Part requests a peer makes within its own slot do not count in the getdata DOS monitor, because the slot time already bounds them. Only a segment request that enters the queue counts, and it is refunded once it is served, so a peer streaming many parts is never disconnected for it.
+
+# Fairness by time
+
+Peers share the node's service by time, not by bytes: a design that serves every peer one part of equal size per turn is rejected, because it would let a slow peer hold a slot far longer than a fast one.
+
+# Segment streaming
+
+A requester asks for a segment at a height from a start index in the segment, and the node answers with that part. The requester keeps the index up to which it holds the segment and asks for the next part, from this node or, after a disconnect, from another peer, since a segment at a given height is the same on every node. The requester needs no knowledge of its download rate: it starts with small parts, grows them as it measures its rate, and stops early enough to finish before its slot time ends. Nothing more elaborate, such as handing a slot back early, is built, because it brings no tangible benefit.
+
+# Send timeout
+
+The timeout of every other send is a base of 60 seconds plus the time its payload needs at the rate of the slowest connection BToken supports, about 30 KB per second, instead of a fixed 20 minutes. The base keeps a small send, such as a ping that waits behind a block in a slow peer's TCP buffer, from being cut off, and a slow reading attacker holds a block send and its memory only about a minute longer than its payload needs.
+
+# Connection queue
+
+When all inbound slots are taken, a new inbound connection request does not evict anyone at once but enters a queue, one entry per IP, and is answered right away so that its handshake timeout does not drop it. Each time a slot can be freed, the request at the head of the queue is admitted and BTokenCore evicts a random inbound peer that is not protected. So an attacker's fresh connections line up behind an honest newcomer instead of pushing it out, and an honest newcomer waits at most as many admissions as the attacker has addresses ahead of it. An honest peer that gets evicted simply queues again, and segment streaming lets it resume where it stopped, so connection slots, like send slots, are shared by taking turns.
+
+# Eviction grace
+
+A peer connected for less than 10 minutes, about one block interval, is protected from eviction, so that an honest newcomer gets the chance to deliver a block or a transaction before eviction can reach it. Since newcomers wait in the queue, an attacker can no longer keep its connections young by reconnecting, and the grace cannot lock honest newcomers out.</Description><Repository></Repository><Steps><Step><Number>1</Number><Name></Name><Description></Description><Committed>false</Committed></Step></Steps></Plan>

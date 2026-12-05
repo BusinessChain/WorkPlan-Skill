@@ -1,3 +1,4 @@
 The field "Text" holds the description of a plan or of a solution. The text describes a change in the code base, which is the repositories in "CodeRepository", separated by ';', together with every project their solutions reference.
 Review the plan or solution in the field "Text".
 Rate each issue you find according to the risk rating skill and only report it if the skill says so unless the instruction says otherwise.
+A gap that the text leaves open but whose answer is obvious, such as serializing a segment once instead of once per part, is no issue: mention it as a note together with its obvious answer, without a rating.
