@@ -1,17 +1,1 @@
-<?xml version="1.0" encoding="utf-8"?><Plan><Name>Widen inbound connections</Name><Description># Goal
-
-A reachable BToken node serves many more inbound peers, because most nodes, such as phones behind NAT, can only dial out.
-
-# Inbound connections
-
-BToken allows about 250 inbound connections instead of 32. Each peer costs about 1 MB of receive buffer, so 250 peers take about 260 MB.
-
-Uploads stay unbounded, and this is accepted: each served block that is new to the peer refunds that peer's request budget, so the uploads to syncing peers are not capped. An earlier design bounded uploads with upload slots, buffer pools, a slow pool and downloads only from outbound peers, but each fix of a review brought new mechanisms and new problems, so it was dropped in favour of this simpler state.
-
-# Transfer deadline
-
-Sending a message and receiving a message's payload each get a deadline that grows with the payload's length: 60 seconds per megabyte, with a small minimum for tiny messages, which demands only about 140 kbit/s. When the deadline passes, the socket closes. When receiving, the deadline follows the length that the message header states before the payload arrives, so a segment that is not full gets a shorter deadline than a full one.
-
-The deadline is this loose in both directions because peers on very slow connections, such as farmers in Africa on rural 2G or 3G, must still be able to sync, while they need not be able to mine, and a node must not cut its own downloads, especially when no faster peers are available. Still, no peer that drips a payload or stops reading can hold a connection forever.
-
-Today the heartbeat skips its timeout check while a peer drips a payload, and sending waits up to 20 minutes, so such a peer survives until the pong timeout of about 20 minutes.</Description><Repository>C:\Users\reto\source\repos\BTokenCore</Repository><Steps><Step><Number>1</Number><Name></Name><Description></Description><Committed>false</Committed></Step></Steps></Plan>
+<?xml version="1.0" encoding="utf-8"?><Plan><Name></Name><Description></Description><Repository></Repository><Steps><Step><Number>1</Number><Name></Name><Description></Description><Committed>false</Committed></Step></Steps></Plan>
