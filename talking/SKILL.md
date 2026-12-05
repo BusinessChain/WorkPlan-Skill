@@ -50,4 +50,4 @@ After every change to a rule file, tell Reto in a short paraphrase what changed.
 ## Flow
 
 - Stop when Reto's question is answered, or at an open question Claude can't answer without Reto.
-- Before Claude writes its turn, it gives the draft to a fresh agent without the conversation's context, which rewrites it so that a reader without context understands every word, under this skill's rules. Claude checks that the rewrite still says what it meant, corrects it where not, and writes it as its turn.
+- Before Claude writes its turn, it pipes the draft through [rewrite.sh](rewrite.sh) in the Bash tool, where a fresh Claude without the conversation's context rewrites it so that a reader without context understands every word. Claude checks that the rewrite still says what it meant, corrects it where not, and writes it as its turn.
