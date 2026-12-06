@@ -2,21 +2,21 @@
 
 The BToken network moves into MiningView, into the space to the left of the converter, so that the machine shows how transactions and blocks from the peers reach the converter. The Bitcoin network gets no such structure for now. Which views the components hold, and what becomes of NetworksView, is decided later.
 
+# Inbound module
+
+BTokenCore's network gets a separate inbound module for the connections other nodes open to it, with its own preset configuration and its own resources. The outbound connections need no module of their own, because every network has them. The Bitcoin network and a BToken client have no inbound module.
+
 # Network fairing
 
-The BToken network is drawn as a bell shaped fairing modeled on a jet's afterburner, with a ring of nozzles, one per outbound peer connection, each lit while its peer is connected. From each nozzle a pipe reaches outward and vanishes at the panel border, as the chain rail does.
+The BToken network's outbound connections are drawn as a bell shaped fairing modeled on a jet's afterburner, with a ring of nozzles, one per outbound peer connection, each lit while its peer is connected. From each nozzle a pipe reaches outward and vanishes at the panel border, as the chain rail does.
 
 # Inbound panel
 
-Inbound peers, which connect to the node rather than the node to them, get a separate input panel instead of the fairing's nozzles, because up to 250 of them may be connected.
+The fairing carries a socket modeled on a weatherproof industrial socket with a hinged lid. The inbound module is drawn as a separate input panel, an extension module that plugs into this socket, because up to 250 inbound peers may be connected and the fairing's nozzles serve only the outbound ones. A BToken client has no inbound module, so its socket stays empty with its lid closed.
 
 # PoolGuard
 
 A flexible insulated duct, the PoolGuard, connects the fairing with the converter. It will hold the view where the user configures the TX pool's policies, once BTokenCore makes useful policies configurable.
-
-# Relaying peer
-
-BTokenCore's TX pool records the peer that relayed each TX and exposes it in its snapshot, so the GUI knows where each transaction entered.
 
 # Transactions
 
@@ -28,13 +28,43 @@ Blocks from peers travel through the same pipes as miniature blocks, pass throug
 
 # Turbo mode
 
-During a sync, the printer's speed follows the queue of downloaded blocks, so that printing never holds up the rail, and settles back to normal once the chain has caught up.</Description><Repository></Repository><Steps><Step><Number>4</Number><Name>Inbound panel</Name><Description>Draw a separate input panel for inbound peer connections.</Description><Committed>false</Committed><Implementation><Name>Inbound panel</Name><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Solution># Data
+During a sync, the printer's speed follows the queue of downloaded blocks, so that printing never holds up the rail, and settles back to normal once the chain has caught up.</Description><Repository></Repository><Steps><Step><Number>5</Number><Name>Inbound panel</Name><Description>Draw the fairing socket and the plug-in inbound panel.</Description><Committed>false</Committed><Implementation><Name>Inbound panel</Name><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Solution># Context
 
-NetworkBToken in the GUI, Models/Network.cs, already holds every peer in Peers and the outbound ones in PeersOutbound, from the snapshot field "connection"; the inbound peers are the peers of Peers that are not in PeersOutbound.
+The fairing with its ring of eight nozzles of ThemeNozzle sits in BTokenGUI/Views/MiningView.axaml, the nozzles bound to PeersOutbound.Count of the BToken Network. NetworkBToken in Models/Network.cs holds every peer in Peers and the outbound ones in PeersOutbound, from the snapshot field "connection"; the inbound peers are the peers of Peers that are not in PeersOutbound. MainViewModel.IsClient tells whether the node runs as a client; since BTokenCore creates the inbound module only for a node that is not a client, a node has an inbound module exactly when IsClient is false.
 
-# Placement
+BTokenCore's inbound module holds a listening port, 250 connection seats, a waiting queue in front of the seats, in which newcomers wait before they get a seat, and two serving schedulers of eight slots each, one for account segments and one for blocks, which serve the seated peers. The node's snapshot exposes the inbound peers but not the queue, the port or the schedulers' slots.
 
-The fairing with its ring of eight nozzles, one per outbound peer, sits in MiningView.axaml left of the PoolGuard, around x -113 to -41 on the axis y 70, with one pipe per outbound peer from its nozzle to the panel border at x -420. The inbound panel is a separate component and does not take over the fairing's nozzles.</Solution><Items><Item><Number>1</Number><Name></Name><Description></Description><Status></Status></Item></Items></Implementation></Step><Step><Number>3</Number><Name>Cap segments</Name><Description>At most eight account segments sent simultaneously.</Description><Committed>true</Committed><Implementation><Name>Cap segments</Name><Repository>C:\Users\reto\source\repos\BTokenCore</Repository><Solution># Cap
+# Fairing socket
+
+The fairing carries a socket modeled on a weatherproof industrial socket: a white housing on a mounting base with screws, a blue round receptacle with three pin holes and a hinged blue lid. It sits on the fairing where it does not cover the nozzles. While IsClient is true, the lid is closed. While IsClient is false, the lid stands open and a plug sits in the receptacle, a blue plug with a white grip like that of an industrial plug, from whose grip a cable leaves toward the left. The socket follows the drawing rules of the project's CLAUDE.md for light, shadows, borders and overlap and takes no input.
+
+# Honeycomb panel
+
+The inbound panel is a separate component in the free space near the fairing, where it covers neither the fairing nor the nozzles' pipes, and the cable from the plug of the fairing socket ends in it, so the panel reads as an extension module plugged into the fairing. It is shown only while IsClient is false.
+
+Its face is a honeycomb of 250 hexagonal cells, one per inbound connection seat, zoomed out so that a cell is only a few pixels wide, with a scientific look like a detector array: a brushed metal hexagonal grid in which a cell glows while its seat is taken. Models/Network.cs gets the collection PeersInbound of NetworkBToken, kept in step with Peers in Update exactly as PeersOutbound is, and the number of glowing cells follows PeersInbound.Count.
+
+On the outer side of the honeycomb, where connections arrive, sits the waiting queue, drawn as a short row of waiting places in front of the seats. Behind the honeycomb, seen through a glass side of the panel's housing, sit the internals: the listening port, and the two schedulers of eight slots each, one labeled for account segments and one for blocks. Since the snapshot does not expose them, the queue, the port and the schedulers are drawn without data. The panel follows the drawing rules of the project's CLAUDE.md for light, shadows, borders, overlap and surfaces seen through glass, and takes no input.</Solution><Items><Item><Number>1</Number><Name>Fairing socket</Name><Description>Industrial socket on the fairing, lid closed on a client.</Description><Status>finished</Status></Item><Item><Number>2</Number><Name>Honeycomb panel</Name><Description>Inbound panel with honeycomb seats, queue and internals behind glass.</Description><Status>ongoing</Status></Item></Items></Implementation></Step><Step><Number>4</Number><Name>Split network</Name><Description>Split the network into separate inbound and outbound modules.</Description><Committed>true</Committed><Implementation><Name>Split network</Name><Repository>C:\Users\reto\source\repos\BTokenCore</Repository><Solution># Context
+
+Network in Token/Network/Network.cs today mixes both directions: StartPeerConnectorOutbound, StartPeerOutbound and IPsHandshakeOutbound serve the outbound connections, while StartPeerConnectorInbound, StartAdmitterInbound, AdmitPeersInbound, GetSecondsWaitQueueInbound, GetPeersInboundUnprotected, StartPeerInbound, QueueInbound, PeersHandshakeInbound, COUNT_PEERS_PROTECTED_PER_CRITERION and SECONDS_GRACE_EVICTION serve the inbound ones. Configuration holds CountMaxOutboundConnections, 8 by default, and CountMaxInboundConnections, 0 by default and 250 in NetworkBToken. NetworkBToken holds SchedulerSegments, SchedulerBlocks and SecondsWaitMax, which GetPartMessage and SlotWaitMessage use.
+
+A requester fetches account segments and compact blocks only from its outbound peers (BlockMessageBToken, TryRequestItemNext and FetchItemBlockNext), so an honest peer requests them only from a node it reached as inbound peer. It fetches a block from an inbound peer only when that peer announced the block (PeerBToken.CanDeliverBlock), so an outbound peer of ours requests at most blocks we announced, which also holds for a client announcing its own mined blocks.
+
+# Outbound connections
+
+Every network has outbound connections, so the outbound code gets no class of its own and stays in Network, together with CountMaxOutboundConnections in Configuration. Peers, LOCK_Peers, IPAddresses, HashesOwn and the protocol fields of Configuration also stay in Network, because the inbound module and the message handlers use them.
+
+# Split modules
+
+Network gets the nested class ModuleInbound, which holds the listener, the admitter, QueueInbound, PeersHandshakeInbound, admission, eviction, the queue wait computation, COUNT_PEERS_PROTECTED_PER_CRITERION, SECONDS_GRACE_EVICTION and its preset CountMaxConnections, which replaces CountMaxInboundConnections in Configuration. It reaches the Network that owns it for Peers, LOCK_Peers, CreatePeer, Communication, Blockchain and CancellationStop.
+
+Network creates its inbound module through a virtual CreateModuleInbound, in the manner of CreatePeer, which returns null by default; NetworkBitcoin keeps the default, and NetworkBToken returns ModuleInboundBToken with 250 connections unless ConfigurationNetwork.IsClient. Start starts the inbound module only when it exists.
+
+ModuleInboundBToken, nested in NetworkBToken, derives from ModuleInbound and takes over SchedulerSegments, SchedulerBlocks and SecondsWaitMax from NetworkBToken; SecondsWaitMax counts only the inbound connections minus COUNT_SLOTS. The subscription of SchedulerSegments.DropItemsRolledBack to OnBlockRolledBack moves with it.
+
+# Serving outbound peers
+
+The schedulers serve only inbound peers. In GetPartMessage, an outbound peer still gets the newest block without a slot, through the existing path of GetBlockNewest, and every other request of an outbound peer is answered with NotFound, as a request for an item that is not servable is today. An honest outbound peer only requests blocks we announced, and once such a block is no longer our newest, other peers already hold it.</Solution><Items><Item><Number>1</Number><Name>Split modules</Name><Description>Inbound module class with own preset and resources, schedulers included.</Description><Status>finished</Status></Item></Items></Implementation></Step><Step><Number>3</Number><Name>Cap segments</Name><Description>At most eight account segments sent simultaneously.</Description><Committed>true</Committed><Implementation><Name>Cap segments</Name><Repository>C:\Users\reto\source\repos\BTokenCore</Repository><Solution># Cap
 
 NetworkBToken holds a SemaphoreSlim with 8 slots, COUNT_MAX_SEGMENTS_SENT, shared by all its peers. In ServeInventoryToken of GetDataMessageBToken, a segment request waits for a slot before GetSegmentSweptByBlock serializes the segment, and releases it in a finally block once SendMessage has finished or failed, so at most 8 serialized segments exist at the same time. Requests for compact blocks take no slot.
 
