@@ -1,11 +1,27 @@
-<?xml version="1.0" encoding="utf-8"?><Plan><Name>Cap the inbound queue</Name><Description># Problem
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Draw the Bitcoin network</Name><Description># Goal
 
-BTokenCore's ModuleInbound keeps QueueInbound without a limit, so an unbounded number of waiting peers can hold an open socket each.
+The MiningView draws the Bitcoin network, so that Reto sees the Bitcoin peers that feed the Bitcoin chain the way the BToken outbound box shows the BToken peers, and sees AnchorerBitcoin's TXs leave for these peers.
 
-# Cap
+# Outbound box
 
-The plan caps QueueInbound at the inbound panel's capacity, CountMaxConnections, which is 250. A peer that arrives while QueueInbound is full is rejected, as a peer that is already connected is rejected today.
+The Bitcoin network has only outbound connections, so its panel is the BToken outbound box, placed at the Bitcoin chain. The outbound box becomes one template that both networks share, bound to its network instead of to NetworkBToken, rather than a copy for the Bitcoin network.
 
-# Display
+# Pipe and printer
 
-The GUI's queue display, an LED bar on the inbound panel, shows the queue length against this cap.</Description><Repository></Repository><Steps><Step><Number>1</Number><Name></Name><Description></Description><Committed>false</Committed></Step></Steps></Plan>
+The Bitcoin network has no TX pool, so its pipe has no PoolGuard: it runs from the outbound box straight into a new Bitcoin block printer, which prints the Bitcoin blocks onto the Bitcoin rail.
+
+# Shortened rails
+
+Both rails end further left, with their tips at a fixed distance right of the Bitcoin tanks rather than at a share of the window's width, so that the busbars from the tanks keep horizontal segments and the space right of the rail tips is free for pipes that pass between the BToken side and the Bitcoin side without crossing a rail. The swivelling nozzles of the printers aim at the moved tips, and each rail shows fewer blocks.
+
+# Pipe from AnchorerBitcoin
+
+AnchorerBitcoin stores each anchor TX in AnchorsStored, which the anchor tank shows, and sends it to the Bitcoin peers through NetworkBitcoin.SendTX, which also sends its withdrawal TXs. A new pipe from both Bitcoin tanks rises through the free space right of the rail tips into the Bitcoin outbound box and shows these TXs leaving for the Bitcoin peers.
+
+The anchor busbar from the anchor tank to the Bitcoin rail stays: it stands for the event OnBlockInsertedInTransaction, by which BlockchainBitcoin tells the Anchorer to mark an anchor TX confirmed once a Bitcoin block contains it.
+
+# Anchor TXs held back by feefilter
+
+In BTokenCore, PeerBitcoin reads the Bitcoin feefilter message, and NetworkBitcoin sends an anchor TX only to the Bitcoin peers whose feefilter its fee rate meets. The Miner keeps raising FeeAnchor step by step as now, regardless of feefilter.
+
+An anchor TX that no peer accepts stays unsent in AnchorsStored and waits in the anchor tank. Once a peer lowers its feefilter enough, even a single peer, the node sends the anchor TX to that peer. When the next anchor round starts and the prior anchor TX is still unsent, or the next Bitcoin block makes it obsolete, the Anchorer replaces it with one at the next fee step. Replacing an unsent anchor TX costs nothing, and the fee climbs only until the cheapest Bitcoin peer accepts it.</Description><Repository></Repository><Steps><Step><Number>1</Number><Name></Name><Description></Description><Committed>false</Committed></Step></Steps></Plan>
