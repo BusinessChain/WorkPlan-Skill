@@ -26,4 +26,4 @@ The thin hose GeometryHoseFunds with GeometryTubeFunds keeps its upper end at th
 
 PortHatch stays with the miner and grows wider by 2.39, so that it still joins the miner's end face to the canister's left face.
 
-Flights find these parts through TranslatePoint on PortHatch, CanisterBlocksMinedAwaitingAnchor and the paths, so they follow without code changes. The agent checks the result in a render of the whole MiningView.</Solution><Items><Item><Number>1</Number><Name>Shift column</Name><Description>Move canister, Bitcoin tank, pipe and hose end right</Description><Status></Status></Item></Items></Implementation></Step></Steps></Plan>
+Flights find these parts through TranslatePoint on PortHatch, CanisterBlocksMinedAwaitingAnchor and the paths, so they follow without code changes. The agent checks the result in a render of the whole MiningView.</Solution><Items><Item><Number>1</Number><Name>Shift column</Name><Description>Move canister, Bitcoin tank, pipe and hose end right</Description><Status>ongoing</Status></Item></Items></Implementation></Step></Steps></Plan>
