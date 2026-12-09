@@ -1,52 +1,10 @@
-<?xml version="1.0" encoding="utf-8"?><Plan><Name>Rearrange the Bitcoin column</Name><Description># Vertical axis
-The parts of the MiningView's Bitcoin column sit exactly on one vertical axis: the right end of the upper flex hose, the vertical pipe below the Bitcoin rail, the glowing Bitcoin chamber and the small table on the lower rail.
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Make the Bitcoin tank the AnchorerBitcoin</Name><Description># Goal
+In BTokenGUI, the Bitcoin tank becomes the picture of the core's AnchorerBitcoin, so that everything AnchorerBitcoin does, such as raising and lowering the anchor fee, replacing an anchor TX and rolling its funds back on a Bitcoin reorg, counts as happening in that tank.
 
-The axis runs through the center of the Bitcoin rail's tip block and lies so far right that the tip block's right face is flush with the Bitcoin rail's right end.
+# Classes
+The class Mining.Wallet, which serves the Bitcoin tank and the BToken tank alike, splits into two classes. The Bitcoin tank's class is named AnchorerBitcoin and takes the members only the Bitcoin tank uses, such as Address, FundsUnconfirmed, ValueAnchored, FeesAnchors, OutputsAnchored and the withdrawal. The BToken tank's class is named TankBToken and takes the members only the BToken tank uses, such as Level, BlockReward and LabelsScale.
 
-# TX pool
-The TX pool in PanelTXPoolMiner moves left as a whole, widening its gap to the miner by 30% of the length of the orange arrow Reto drew below it in the screenshot "C:\Users\reto\Pictures\Screenshots\Screenshot 2026-12-09 120717.png".
+Both classes derive from a base class named Tank, whose concern is that both tanks accept incoming funds from their host blockchain. Tank holds the members both tanks use, such as Chips, Funds and Chain, and the GUI's Blockchain model reaches both tanks through its property Tank. Reto accepts this base class for now.
 
-# Tank
-The tank with the "200 BTK" scale moves right until its upright pipe stands on the axis, where the pipe passes through a cutout in the small table.</Description><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Steps><Step><Number>3</Number><Name>Move tank</Name><Description>Move the BTK tank onto the axis, through the table</Description><Committed>false</Committed><Implementation><Name>Move tank</Name><Repository></Repository><Solution># Positions
-All x values are in DIP relative to the right edge of GridMining in MiningView.axaml, which the BToken Panel below ItemsBlocksBToken shares through its Margin right 105.5. The axis lies at +21.9, where step "Align axis" put the Bitcoin tank and its vertical pipe, and where the pedestal, the small table on the BToken rail, has the center of its top face, 24 left of the rail's right end at +45.9.
-
-The BToken tank of ThemeTankBToken, the tank with the "200 BTK" scale, sits with its ContentControl at Margin right -2.81, and its upright pipe, the Panel of width 170 at Margin 0,52.8576,0,0 with the aluminum paths from x 126.16 to 143.085 and the busbarChip at x 136.81, runs at -33.19. Both lie 55.09 left of the axis.
-
-# Item Shift tank
-Move the BToken tank and its upright pipe right by 55.09: the ContentControl's Margin right from -2.81 to -57.9, the same value the Bitcoin tank has, and the pipe's Panel to Margin 0,52.8576,-55.09,0. The pipe then runs on the axis, as the Bitcoin tank's pipe above it.
-
-The pipe passes through the pedestal's top face: the top face, drawn in ThemeBlockchain's Canvas pedestal, gets a cutout shaped as the pipe's cross-section seen from slightly above, an ellipse as the tank's circles, around the pipe on the axis. Where shapes overlap, the nearer one is drawn on top: the top face's part in front of the pipe covers it, the pipe covers the top face's part behind it, and the pipe, which stands in front of the pedestal's legs, covers the legs. The rail with the pedestal has ZIndex 1, so the drawing order needs care; the busbarChip path keeps its course so that flights along it still follow the pipe.
-
-The agent checks the result in a render of the whole MiningView.</Solution><Items><Item><Number>1</Number><Name>Shift tank</Name><Description>Move BTK tank and pipe onto axis, cut table</Description><Status>ongoing</Status></Item></Items></Implementation></Step><Step><Number>2</Number><Name>Move pool</Name><Description>Move the TX pool left, away from the miner</Description><Committed>true</Committed><Implementation><Name>Move pool</Name><Repository></Repository><Solution># Distance
-The TX pool moves left by the shift of 30% of the orange arrow below it in Reto's screenshot "C:\Users\reto\Pictures\Screenshots\Screenshot 2026-12-09 120717.png". The arrow is about 118 screenshot pixels long, and the screenshot shows the drums, 85 DIP high from y 27.5 to 112.5 in PanelTXPoolMiner, at about 1.94 pixels per DIP, so the shift is about 18 DIP. The staging agent measures the arrow and the drum in the screenshot once more and uses the shift it finds.
-
-# Parts that move and parts that stay
-All x values are in PanelTXPoolMiner's coordinates. The TX pool is the glass chamber GeometryTXPool from x 33 to 78 with its flange ring from 70 to 78. The neck from 74 to 94 joins it to the miner's flange ring from 94 to 102, and the miner GeometryMiner runs from 98 to 150.
-
-The miner, its flange ring and PanelTXPoolMiner's Margin stay. The TX pool and its flange ring move left by the shift, and the neck grows longer by the shift at its left end, so the gap between the TX pool and the miner widens.
-
-# Item Shift pool
-Move left by the shift: GeometryTXPool; the TX pool's parts in GeometryTXPoolMiner, the shadow, whose neck rectangle grows at its left end; the TX pool's glass, highlight and edge paths in PanelTXPoolMiner, such as the arc at 33 and the stroke from 40 to 66; the flange ring paths at 70 to 78 with their bolt dots and highlight; the TXPool ItemsControl's Margin left 25; and CenterTXPool in MiningView.axaml.cs. The neck paths, M77,50 H96 and its edges and highlight, start further left by the shift and keep their right end at the miner's flange. CenterNeck moves to the middle of the longer neck.
-
-The PoolGuard hose from the BToken outbound box ends at the TX pool's left end, so it ends further left by the shift: GeometryPoolGuardAxis ends at H67.76 minus the shift, the outline GeometryPoolGuard ends correspondingly, and the hose flange at the TX pool, the paths at x 52.76 to 64.76 in the Canvas with Margin -31.76, its ThemeHoseRing at Canvas.Left 51.96 and its shadow rectangle M51.96,54.4 move left by the shift. The hose's stripe paths are clipped by GeometryBoxHoses and need no change.
-
-Flights to the TX pool use CenterTXPool and CenterNeck and follow them. The agent checks the result in a render of the whole MiningView.</Solution><Items><Item><Number>1</Number><Name>Shift pool</Name><Description>Move TX pool left, lengthen neck, shorten PoolGuard hose</Description><Status>finished</Status></Item></Items></Implementation></Step><Step><Number>1</Number><Name>Align axis</Name><Description>Align the Bitcoin column's parts on the tip block's axis</Description><Committed>true</Committed><Implementation><Name>Align axis</Name><Repository></Repository><Solution># Axis
-All x values below are in DIP relative to the right edge of GridMining in MiningView.axaml, which the BToken Panel below ItemsBlocksBToken shares through the same Margin right 105.5.
-
-The axis lies at +21.9, the center of a newly arrived block: PanelBlocks places a block of age 0 with its center at the rail's width minus half the block width 48 of ThemeBlock, so its right face ends at the rail's right end, and both rails end at +45.9 through their Margin right 59.6.
-
-Three parts already lie on the axis: the right end of the upper flex hose, where GeometryPipeBoxAxis ends at H206.85 and the Printer sits at Canvas.Left 206.85 in a frame starting at -184.95; and the pedestal, the small table on the BToken rail, whose top face spans -48.75 to 0.75 from the rail's right end.
-
-Three parts lie 2.39 left of it, at +19.51: the Bitcoin tank of ThemeTank, the vertical pipe below the Bitcoin rail, whose busbarChip runs at x 189.51 in its Panel of width 170, and the canister, whose GeometryCanister spans 135 to 180.4 in the Panel with Margin 15,0,-15,0 inside PanelTXPoolMiner.
-
-# Decisions from the chat
-The canister and the Bitcoin tank move right with the axis, while the miner stays where it is: PanelTXPoolMiner keeps its Margin, and GeometryMiner, GeometryTXPool and CenterMiner stay unchanged.
-
-# Item Shift column
-Move every part at +19.51 right by 2.39 to the axis: the ContentControl with ThemeTank and its Button, Margin right -55.51 and -35.51 by -2.39; the vertical pipe's Panel of width 170 at Margin 0,52.8576,0,0 by a Margin right of -2.39; the canister Panel, Margin 15,0,-15,0 to 17.39,0,-17.39,0, which carries the Printer, CanisterBlocksMinedAwaitingAnchor, the anchor TXs and the ThemeReceptacleFlange along; and the canister's shadow Path, Margin 5,10,-5,-10 to 7.39,10,-7.39,-10.
-
-The thin hose GeometryHoseFunds with GeometryTubeFunds keeps its upper end at the ThemeTubeFlange, Canvas.Left 214.85, and moves only its lower end with the canister: the ThemeTubeFlangeAngled at Canvas.Left 215.774 and the first points of GeometryTubeFunds and GeometryHoseFunds by 2.39, bending the hose smoothly into its unchanged part.
-
-PortHatch stays with the miner and grows wider by 2.39, so that it still joins the miner's end face to the canister's left face.
-
-Flights find these parts through TranslatePoint on PortHatch, CanisterBlocksMinedAwaitingAnchor and the paths, so they follow without code changes. The agent checks the result in a render of the whole MiningView.</Solution><Items><Item><Number>1</Number><Name>Shift column</Name><Description>Move canister, Bitcoin tank, pipe and hose end right</Description><Status>finished</Status></Item></Items></Implementation></Step></Steps></Plan>
+# Vocabulary
+Following the shared vocabulary of BTokenGUI and BTokenCore, the Bitcoin tank's picture word becomes anchorer, and every GUI name for the Bitcoin tank changes accordingly. Since both are drawn as tanks, the base class keeps the picture word tank.</Description><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Steps><Step><Number>1</Number><Name></Name><Description></Description><Committed>false</Committed></Step></Steps></Plan>
