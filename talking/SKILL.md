@@ -46,7 +46,7 @@ No narrator, no stage directions, no commentary before or after.
 
 The one exception: output that a rule demands verbatim (a shown plan step, "done" after a slide edit) keeps its own format, as a separate block beside the turn.
 
-After every change to a rule file, tell Reto in a short paraphrase what changed.
+After every change to a rule file, tell Reto in a short paraphrase what changed, leaving out edits that merely follow from a change Reto approved, unless they matter to Reto.
 
 ## Flow
 
