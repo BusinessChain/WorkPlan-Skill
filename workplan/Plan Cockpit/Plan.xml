@@ -1,10 +1,1 @@
-<?xml version="1.0" encoding="utf-8"?><Plan><Name>Make the Bitcoin tank the AnchorerBitcoin</Name><Description># Goal
-In BTokenGUI, the Bitcoin tank becomes the picture of the core's AnchorerBitcoin, so that everything AnchorerBitcoin does, such as raising and lowering the anchor fee, replacing an anchor TX and rolling its funds back on a Bitcoin reorg, counts as happening in that tank.
-
-# Classes
-The class Mining.Wallet, which serves the Bitcoin tank and the BToken tank alike, splits into two classes. The Bitcoin tank's class is named AnchorerBitcoin and takes the members only the Bitcoin tank uses, such as Address, FundsUnconfirmed, ValueAnchored, FeesAnchors, OutputsAnchored and the withdrawal. The BToken tank's class is named TankBToken and takes the members only the BToken tank uses, such as Level, BlockReward and LabelsScale.
-
-Both classes derive from a base class named Tank, whose concern is that both tanks accept incoming funds from their host blockchain. Tank holds the members both tanks use, such as Chips, Funds and Chain, and the GUI's Blockchain model reaches both tanks through its property Tank. Reto accepts this base class for now.
-
-# Vocabulary
-Following the shared vocabulary of BTokenGUI and BTokenCore, the Bitcoin tank's picture word becomes anchorer, and every GUI name for the Bitcoin tank changes accordingly. Since both are drawn as tanks, the base class keeps the picture word tank.</Description><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Steps><Step><Number>1</Number><Name></Name><Description></Description><Committed>false</Committed></Step></Steps></Plan>
+<?xml version="1.0" encoding="utf-8"?><Plan><Name></Name><Description></Description><Repository></Repository><Steps><Step><Number>1</Number><Name></Name><Description></Description><Committed>false</Committed></Step></Steps></Plan>
