@@ -1,1 +1,8 @@
-<?xml version="1.0" encoding="utf-8"?><Plan><Name></Name><Description></Description><Repository></Repository><Steps><Step><Number>1</Number><Name></Name><Description></Description><Committed>false</Committed></Step></Steps></Plan>
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Show the Anchor Draw</Name><Description># Goal
+BTokenGUI shows the anchor draw itself, not only its result, so that the user sees the anchors competing in a Bitcoin block and which one wins.
+
+# Competing anchors
+Every anchor TX in a Bitcoin block shows as a neuron in that block, the anchors of other miners included, each in the color of the BToken block it references. For that, the snapshot of a Bitcoin block's header reports every anchor it holds, not only the winners in AnchorsWinner.
+
+# Winning ceremony
+When the draw determines that our own anchor won, the Bitcoin block blinks three times with glow in the color of that anchor. When a foreign anchor wins, no ceremony takes place, since the BToken block it references landing on the rail already shows its win.</Description><Repository>C:\Users\reto\source\repos\BTokenCore;C:\Users\reto\source\repos\BTokenGUI</Repository><Steps><Step><Number>1</Number><Name></Name><Description></Description><Committed>false</Committed></Step></Steps></Plan>
