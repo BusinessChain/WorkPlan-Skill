@@ -1,1 +1,16 @@
-<?xml version="1.0" encoding="utf-8"?><Plan><Name></Name><Description></Description><Repository></Repository><Steps><Step><Number>1</Number><Name></Name><Description></Description><Committed>false</Committed></Step></Steps></Plan>
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Show Forks</Name><Description># Goal
+BTokenGUI shows the forks of BToken's header tree and the blocks each fork keeps in its BlocksQueued, so that the user sees which blocks the node can insert without a new download if a fork wins again.
+
+# Where forks show
+The main view shows only current consensus, so the BToken rail stays one row and shows no forks.
+
+Clicking the BToken canister opens a canister view, because the canister stands for all blocks awaiting potential insertion, and the blocks in a fork's BlocksQueued belong to that set. The canister view shows the forks of the header tree and each fork's queued blocks. This answers the question left open by the plan "Report Reorg Transitions": a fork's queued blocks wait visibly in the canister, seen through the canister view.
+
+# Core
+Blockchain.GetSnapshotState reports only the main chain's headers, and PoolBlocksAwaitingInsertion only the BlocksQueued of ChainRoot, so BTokenCore extends the snapshot with the forks of the header tree and each fork's BlocksQueued.
+
+# Open design
+The layout of the canister view is still to be designed.
+
+# Todo
+The plan's last step deletes the entry "Show forks" from the sheet "Todos" once the canister view shows the forks, or rewrites the entry to what is still missing.</Description><Repository>C:\Users\reto\source\repos\BTokenGUI;C:\Users\reto\source\repos\BTokenCore</Repository><Steps><Step><Number>1</Number><Name></Name><Description></Description><Committed>false</Committed></Step></Steps></Plan>
