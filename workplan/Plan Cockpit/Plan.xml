@@ -2,7 +2,9 @@
 BTokenGUI shows the anchor draw itself, not only its result, so that the user sees the anchors competing in a Bitcoin block and which one wins.
 
 # Competing anchors
-Every anchor TX in a Bitcoin block shows as a neuron in that block, the anchors of other miners included, each in the color of the BToken block it references. For that, the snapshot of a Bitcoin block's header reports every anchor it holds, not only the winners in AnchorsWinner.
+Every anchor TX in a Bitcoin block shows as a neutron in that block, the anchors of other miners included, each in the color of the BToken block it references. For that, the snapshot of a Bitcoin block's header reports every anchor it holds, not only the winners in AnchorsWinner.
+
+After the draw, all neutrons stay in the Bitcoin block, the winner's as well as the losers', since the block really holds those anchor TXs. The views of a Bitcoin block show its winning and losing anchors.
 
 # Winning ceremony
-When the draw determines that our own anchor won, the Bitcoin block blinks three times with glow in the color of that anchor. When a foreign anchor wins, no ceremony takes place, since the BToken block it references landing on the rail already shows its win.</Description><Repository>C:\Users\reto\source\repos\BTokenCore;C:\Users\reto\source\repos\BTokenGUI</Repository><Steps><Step><Number>1</Number><Name></Name><Description></Description><Committed>false</Committed></Step></Steps></Plan>
+When the draw determines that our own anchor won, the Bitcoin block blinks three times with glow in the color of that anchor, and the chip of that anchor TX's output among the Tank's OutputsAnchored is highlighted as a trophy. When a foreign anchor wins, neither takes place, since the BToken block it references landing on the rail already shows its win.</Description><Repository>C:\Users\reto\source\repos\BTokenCore;C:\Users\reto\source\repos\BTokenGUI</Repository><Steps><Step><Number>1</Number><Name></Name><Description></Description><Committed>false</Committed></Step></Steps></Plan>
