@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Slide blocks at constant speed</Name><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Description># Goal
+
+Each block on the rail slides from the tip on the right to the left at one constant speed, so that it needs one hour to cross the rail. The rail shows every block of the last hour, each for its lifetime of one hour. At the end of its lifetime a block slides out of the Mining panel across its visible left edge, so that this edge does not look like the start of the blockchain.
+
+# Background
+
+PanelBlocks positions each block by its age through GetPositions and GetPositionCenter: a block starts at the right end of the rail and decelerates exponentially toward a packed position at the left, which it reaches after SECONDS_AGE_TIP_PACKED, while GetPositions keeps a minimum gap between neighboring blocks. The rail shows only the newest blocks, because MainViewModel requests COUNT_BLOCKS_NEWEST, three blocks, with getSnapshotState.
+
+The FlexPipe of a blockchain is a Y-pipe: PlugTip stays plugged into the tip block, and its branches, PlugsCone, lead to every cone of PortsCone, the tank and the tankAnchor. It only retracts while SlideBlocks moves the blocks after a new tip arrived.
+
+MainViewModel takes the hash and height of the BToken tip from the first header of the snapshot's headers and passes them to Wallet.ProcessTip, which scans every block up to the tip for the account's transactions and resubmits pending payments.
+
+# Positions on the rail
+
+GetPositionCenter places a block at the right end of the rail at age zero and moves it linearly to the left end of the rail at an age of one hour, so the speed is the rail's length divided by one hour. The limit of three blocks goes away: the rail shows every block whose age is below one hour.
+
+The rail runs past the visible left edge of the Mining panel: its left end lies at least one block width beyond that edge. A block therefore slides out of view before it reaches the end of its lifetime, and PlaceBlocks removes it out of sight, once the node stops delivering it. The scroll area of the Mining panel clips the blocks at its visible left edge, so they never draw over a neighboring panel, and the rail gets no clipping of its own.
+
+GetPositions keeps the minimum gap between neighboring blocks. Physical constraints take priority over the positions by age, even in a simulation, so two blocks mined shortly after each other never overlap; the gap shifts them away from their positions by age instead.
+
+# Blocks by age
+
+The API getSnapshotState delivers blocks up to a maximum age instead of a fixed count of blocks. In BTokenCore, GetSnapshotState of RPCServer and GetSnapshotState of Blockchain take this maximum age in place of countBlocks and return the headers of all blocks younger than it, and nothing else, not even the tip. When no block was mined in the last hour, the headers are empty and the rail stays empty. MainViewModel requests the blocks of the last hour, and COUNT_BLOCKS_NEWEST goes away.
+
+The wallet needs the BToken tip whatever its age, so the snapshot of a blockchain delivers the tip's hash and height in a field of its own beside the headers, instead of the wallet relying on the first header. MainViewModel passes this field to Wallet.ProcessTip. A separate RPC call for the tip is not needed, since the field saves a second request per poll.
+
+# One pipe per tank
+
+The Y-pipe goes away: each tank has its own FlexPipe, the tank with its port portLid and the tankAnchor with its port portNozzle. A pipe is plugged into a block only while goods flow through it.
+
+When a new tip arrives, first the pipe of the tank plugs into the tip, carries down all chips of the tip that are meant for the wallet into the tank, and unplugs. Then the pipe of the tankAnchor plugs into the tip, carries up all anchors from the tankAnchor into the tip, and unplugs as well. The BToken chain has no tankAnchor, so a BToken tip only gets the pipe of the tank.
+
+A pipe that is not in use hangs from its tank, its loose end beside the tank, as gravity acts on it.
+
+# Removing the slide of a new tip
+
+With positions by age, a new tip no longer makes the other blocks jump, and a block that turns one hour old has left the visible rail when the node stops delivering it. SlideBlocks and PresentBlockLeaving therefore have no purpose and are removed, together with what only serves them: ExtendTip and the handlers ContainerPrepared and ContainerClearing on the blocks' ItemsControl in MiningView.axaml, PresenterBlockLeaving, SECONDS_SLIDE and SECONDS_STAGGER_SLIDE in MiningView, TaskSlideBlocks and IsTipExtending in Blockchain with every check of them, IsTipFrozen and ContactTip in FlexPipe, and OffsetProperty, GetDistanceSlot and GetPosition in PanelBlocks.</Description><Subplans><Subplan><Number>6</Number><Name>Plug sequentially</Name><Description>Pipes plug per transfer, otherwise hang</Description><Implementation><Name>Plug sequentially</Name><Solution># Connection of a pipe
+
+FlexPipe gets the field Connection, from 0 for a pipe hanging beside its tank to 1 for a pipe plugged into the tip's port portBottom; values in between belong to the plug-in and unplug animations. Place computes the loose end of the pipe, where PlugTip sits, from Connection: at 0 it lies at the pipe's rest point beside its cone, at 1 at the contact of the tip's portBottom as today, and in between on the straight line between both, eased with the smoothstep curve t * t * (3 - 2 * t) that AnimateRetraction used. PlugTip turns with Connection from pointing down while the pipe hangs to pointing up into the tip while it is plugged: its RenderTransform becomes a RotateTransform whose angle goes from 0 to 180 degrees, in place of the ScaleTransform(1, -1). The pipe is placed whenever its cone and port exist; it needs the tip only while Connection is above 0, and when the blockchain has no tip, a plugged-in pipe counts as hanging.
+
+# Shape of a pipe
+
+The route of a pipe becomes one cubic curve for every Connection, in place of the two special shapes for a tip vertically above the cone and for any other position. The curve leaves the loose end over a straight lead of LEAD_PIPE along the plug's direction, which turns with PlugTip from upward while the pipe hangs to downward while it is plugged, and enters the cone over a straight lead of LEAD_PIPE from above, as today. Its two control points lie a reach along these directions beyond the leads, with the reach as today half the vertical distance of the leads times TENSION_PIPE, but at least LENGTH_HANG, so that a hanging pipe rises from its cone, bends over and falls to its plug as gravity pulls it. Both control points are shifted by BOW_PIPE horizontally toward the pipe's hanging side, which gives the plugged pipe the bow it had so far.
+
+# Rest point beside the tank
+
+Each FlexPipe gets the side on which it hangs: the pipe of the Bitcoin tank and the pipe of the BToken tank hang on the left side of their cone, where the Mining panel has free space, and the pipe of the Bitcoin tankAnchor hangs on its right side, since the Bitcoin tank lies to its left. CreatePipe takes this side. The rest point lies DISTANCE_HANG horizontally from the cone's port toward this side, just beyond the cone's edge, since the port sits in the middle of the cone's width of 72, and LENGTH_HANG below the port, with the new constants DISTANCE_HANG 48 and LENGTH_HANG 40.
+
+# Plugging in per transfer
+
+The tip of a blockchain has one port portBottom, so only one pipe of the blockchain can be plugged in at a time. The pipes of one blockchain share a SemaphoreSlim with one slot, created in the MiningView constructor and passed to CreatePipe, that a pipe holds from the start of its plug-in until the end of its unplugging.
+
+FlexPipe counts the goods in transit through it in CountGoods and keeps the Task TaskPlugged of its current plug-in. ConnectPipe of MiningView increments CountGoods; for the first good it starts the plug-in, which waits for the SemaphoreSlim of the blockchain and then animates Connection from 0 to 1 over SECONDS_PLUG; every good awaits TaskPlugged. ReleasePipe decrements CountGoods; when it reaches 0, it animates Connection from 1 to 0 over SECONDS_PLUG and then releases the SemaphoreSlim. A good that arrives while its pipe unplugs starts a new plug-in, which waits until the unplugging has released the SemaphoreSlim. The animations run over the frame animation AnimateFrames with MILLISECONDS_FRAME 16, which come back together with SECONDS_PLUG 0.9, since they went away with SlideBlocks.
+
+TraceRouteFlex splits into FindPipeFlex, which returns the pipe a good flows through or null: the pipe to the cone tank for a chip that leaves the tip, and the pipe to the cone tankAnchor for an anchor that goes from the blockchain's Anchors into the tip. StartFlight calls FindPipeFlex before it traces the route, awaits ConnectPipe for a found pipe, then traces the route through the plugged pipe, reversed for an anchor, and calls ReleasePipe after AnimateRoute. TraceRoute of FlexPipe stays as it is.
+
+# Order of chips and anchors
+
+When a new tip arrives, first the chips flow from the tip into the tank, then the anchors from the tankAnchor into the tip. Blockchain.Update therefore calls PlaceChips before PlaceAnchors, so that the chips' flights start first and their pipe takes the SemaphoreSlim of the blockchain first; the pipe of the tankAnchor waits until the pipe of the tank has unplugged. PlaceChips does not depend on PlaceAnchors: it reads the anchorer from the snapshot, not from the anchors already placed.
+
+# Items
+
+The first item gives the pipes Connection, their new shape and their rest point, with Connection fixed at 1, so that every pipe stays plugged in as today. The second item adds the plugging per transfer, from the SemaphoreSlim to the new order in Blockchain.Update, and lets every pipe start hanging, with Connection 0.</Solution><ImplementerItem>2</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Hanging shape</Name><Description>Pipe shape follows Connection between rest and tip</Description><Committed>true</Committed><Status></Status></Item><Item><Number>2</Number><Name>Plug per transfer</Name><Description>Pipes plug in one at a time</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>5</Number><Name>Split pipe</Name><Description>Each tank gets its own FlexPipe</Description><Implementation><Name>Split pipe</Name><Solution># One FlexPipe per tank
+
+FlexPipe stops being a Y-pipe with one branch per entry of PortsCone. Each FlexPipe connects the tip of its blockchain with exactly one cone: it holds its Chain, its OwnerCones, the class of its cone and the class of the cone's port, one PlugTip, one plug at the cone, called PlugCone in place of the array PlugsCone, and one route, with a single End and a single Branch in place of the arrays Ends and Branches.
+
+MiningView creates three FlexPipes instead of two: for the Bitcoin chain one to the cone tank with its port portLid and one to the cone tankAnchor with its port portNozzle, both with GridMining as OwnerCones, and for the BToken chain one to the cone tank with its port portLid, with PanelTankBToken as OwnerCones. The BToken chain gets no pipe to a tankAnchor, since it has none. CreatePipe takes the classes of the cone and of its port and creates one outline, one core, one PlugTip and one PlugCone per pipe. The static array PortsCone goes away, since each pipe names its cone itself.
+
+# Placing a pipe
+
+Place finds the contact at the port portBottom of the tip and the contact at the port of its cone, and the pipe is placed only when both exist. It computes the single route as each branch was computed so far, with the bow of BOW_PIPE when the tip and the cone lie vertically above each other and the direct curve otherwise, and sets it as the Data of its outline and its core.
+
+Until the later step that plugs each pipe in only while goods flow through it, the pipes of the tank and of the tankAnchor of the Bitcoin chain both stay plugged into the tip's portBottom at the same time, so their PlugTips lie on top of each other there.
+
+# Routes of the goods
+
+TraceRoute of FlexPipe loses its parameter classCone and returns the route of its single branch. TraceRouteFlex picks the pipe by its blockchain and its cone: the pipe to the cone tank for a chip that leaves the tip, and the pipe to the cone tankAnchor, reversed, for an anchor that goes from the blockchain's Anchors into the tip.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Split pipe</Name><Description>One FlexPipe per tank replaces Y-pipe</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>4</Number><Name>Remove slide</Name><Description>Drop SlideBlocks, PresentBlockLeaving and their helpers</Description><Implementation><Name>Remove slide</Name><Solution># MiningView
+
+SlideBlocks, ExtendTip and PresentBlockLeaving go away, and with them the handlers ContainerPrepared="ExtendTip" and ContainerClearing="PresentBlockLeaving" on the blocks' ItemsControl in TemplateBlockchain of MiningView.axaml, the field PresenterBlockLeaving and the constants SECONDS_SLIDE and SECONDS_STAGGER_SLIDE. StartFlight no longer awaits TaskSlideBlocks of the blockchain before a good starts its flight.
+
+SlideBlocks is the only caller of AnimateRetraction, which retracts the FlexPipes of the tip while the blocks slide, and AnimateRetraction and SlideBlocks are the only callers of AnimateFrames. So AnimateRetraction, AnimateFrames, the constants SECONDS_PLUG, RETRACTION_PLUG and MILLISECONDS_FRAME, and the field Retraction of FlexPipe go away as well; FlexPipe.Place computes the start of the pipe without the term Retraction * RETRACTION_PLUG.
+
+FlexPipe loses IsTipFrozen and ContactTip, which kept the pipe at the tip's old port during the slide: Place always takes the contact from the port portBottom of the current tip, as it did whenever IsTipFrozen was false.
+
+# Blockchain
+
+TaskSlideBlocks and IsTipExtending go away with every check of them. Update no longer returns early while a slide runs and no longer computes IsTipExtending around PlaceBlocks; PlaceAnchors then runs whenever the snapshot has an anchorer, and PlaceChips no longer waits for TaskSlideBlocks.
+
+# PanelBlocks
+
+OffsetProperty and the static constructor that registers it with AffectsParentArrange, GetDistanceSlot with SPACING_BLOCKS, and GetPosition go away. ArrangeOverride arranges every block at its position from GetPositions without adding an offset.
+
+Usings that become unused through these removals go away too.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Remove slide</Name><Description>Drop tip slide, retraction and their flags</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>3</Number><Name>Linearize positions</Name><Description>Blocks slide linearly, rail extends past edge</Description><Implementation><Name>Linearize positions</Name><Solution># Linear motion
+
+GetPositionCenter in PanelBlocks moves the center of a block linearly with its age: at age zero it lies at the right end of the rail, widthRail minus half the block's width as today, and at an age of SECONDS_AGE_MAX_BLOCKS it lies half a block width from the left end of the rail, so that the block's left side touches the rail's left end. The exponential motion with SECONDS_AGE_TIP_PACKED and its dependence on the number of children go away. SECONDS_AGE_MAX_BLOCKS of MainViewModel, 3600, becomes public and serves as the lifetime of a block in PanelBlocks too, so that the age up to which the node delivers blocks and the age at which a block reaches the rail's left end stay one value.
+
+GetPositions keeps both passes unchanged: the pass from the newest to the oldest block keeps the minimum gap of WIDTH_FACE_FRONT plus GAP_MIN_BLOCKS by pushing older blocks to the left, and the pass from the oldest block keeps every block at or right of the rail's left end. TimerCompression keeps rearranging the blocks every 250 milliseconds, which moves them smoothly at the rail's speed of well below one pixel per second.
+
+MeasureOverride stops demanding a width computed from the number of blocks and SPACING_BLOCKS, since an hour of blocks could otherwise demand more width than the Mining panel has; it demands no width and keeps the height of the highest block. SPACING_BLOCKS stays for GetDistanceSlot until the later step that removes SlideBlocks.
+
+# Rail past the visible left edge
+
+The blocks' ItemsControl in TemplateBlockchain of MiningView.axaml gets a negative left margin, so that it and the rail that ThemeRail draws across it start left of the visible left edge of the Mining panel's ScrollViewer. The ScrollViewer has no horizontal scrolling, so its visible left edge is the left edge of the StackPanel with Margin 20,0 that holds both blockchains; the rail must reach 20 pixels further to arrive at that edge. Beyond the edge, the rail must be long enough that a block at the end of its lifetime, its left side at the rail's left end, has left the view completely, including its shadow Path, which reaches 85 pixels right of the block's left side plus its BlurEffect of radius 8. The left margin of the ItemsControl therefore becomes minus 120, 20 for the StackPanel's margin and 100 for the block with its shadow; the vertical margin of 10 stays.
+
+The ScrollViewer clips the blocks and the rail at its visible left edge, as the blocks' ItemsControl no longer clips. PlaceBlocks removes a block out of view once the node stops delivering it.</Solution><ImplementerItem>2</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Linear motion</Name><Description>Blocks cross rail linearly within one hour</Description><Committed>true</Committed><Status></Status></Item><Item><Number>2</Number><Name>Extend rail</Name><Description>Rail starts beyond visible left panel edge</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>2</Number><Name>Deliver tip</Name><Description>Tip field replaces forced tip in headers</Description><Implementation><Name>Deliver tip</Name><Solution># Tip field
+
+GetSnapshotState of Blockchain in BTokenCore adds the field tip beside headers, holding the hash and the height of ChainRoot.HeaderTipBlockchain, so that the snapshot of both blockchains delivers the tip whatever its age.
+
+# Headers by age only
+
+The loop in GetSnapshotState of Blockchain loses the condition snapshotsHeader.Count == 0, which forced the tip into headers even when it was older than secondsAgeMax. The loop then stops at the first header whose age is not below secondsAgeMax, so headers is empty when no block is younger than one hour.
+
+# GUI
+
+MainViewModel takes the hash and height for Wallet.ProcessTip from the field tip of the BToken snapshot instead of headers[0]. An empty headers list needs no further change in the GUI: Blockchain.PlaceBlocks then removes all blocks, IsTipExtending requires more than one header, PlaceChips and TraceRouteFlex return early when Blocks is empty, and FlexPipe stays unplaced while FindTip finds no container.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Separate tip</Name><Description>Snapshot field tip feeds wallet, headers age-only</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>1</Number><Name>Age-filter blocks</Name><Description>getSnapshotState delivers blocks up to maximum age</Description><Implementation><Name>Age-filter blocks</Name><Solution># Interface
+
+The request getSnapshotState takes the parameter secondsAgeMax in place of countBlocks: RPCServer reads it with ReadInt32, and GetSnapshotState of RPCServer passes it to GetSnapshotState of BlockchainBitcoin and of BlockchainBToken. GetSnapshotState of Blockchain and its override in BlockchainBToken take secondsAgeMax in place of countBlocks; the override only passes it on to the base. RPCServer is the only caller of these methods.
+
+# Selection of the headers
+
+GetSnapshotState of Blockchain walks back from ChainRoot.HeaderTipBlockchain over HeaderPrevious as before, but stops at the first header whose age, the current Unix time minus GetUnixTimeSeconds of the header, is not below secondsAgeMax, instead of stopping after countBlocks headers. The age is the same one the GUI computes from the field unixTimeSeconds of the snapshot, which for a BToken header is the time of its parent Bitcoin header.
+
+The tip header is always delivered, even when it is older than secondsAgeMax. MainViewModel reads headers[0] of the BToken chain for Wallet.ProcessTip after every poll, and an empty list of headers would throw there whenever no BToken block is younger than one hour, so that StatusConnection would fall back to "Connecting to node". A tip older than one hour lies beyond the visible left edge of the rail once the later step on the positions is done.
+
+# GUI
+
+MainViewModel replaces COUNT_BLOCKS_NEWEST with SECONDS_AGE_MAX_BLOCKS, 3600, and sends it as secondsAgeMax with getSnapshotState. Blockchain.PlaceBlocks already handles any number of headers. Until the later step on the positions, GetPositionCenter keeps its exponential positions, which pack all blocks of the last hour at the left of the rail.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Age-filter snapshot</Name><Description>Snapshot returns blocks younger than maximum age</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan></Subplans></Plan>

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Update Peers In Place</Name><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Status>approved</Status><Description># Goal
+NetworkView keeps each peer's Expander, and with it every view state, while PollNetworks refreshes the peers every second.
+
+# Cause
+PollNetworks builds a new Networks list with new NetworkSnapshot and Peer records every second, so Avalonia replaces every Expander. MainViewModel carries IsExpanded over to the new Peer records by network name and IP, which preserves only the expansion.
+
+# In-place update
+Networks and the Peers of each network become ObservableCollections that PollNetworks updates in place: it adds a Peer for each new IP, removes each Peer whose IP is gone, and updates the remaining Peers from the getNetworks result. Peer becomes an observable class with an Update method that rewrites its fields from the JSON of one peer. MainViewModel no longer carries IsExpanded over, because each Expander keeps its Peer.</Description><Subplans><Subplan><Number>1</Number><Name>In-place Update</Name><Description>Update peers in place, keeping each Expander</Description><Implementation><Name>In-place Update</Name><Status>approved</Status><Solution># Peer
+Peer becomes a partial class deriving from ObservableObject, the base of ViewModelBase, so that the bindings of NetworkView see its changes. Its constructor takes the IP, which never changes and is the key of the peer. Connection, StateCurrent, IsDisposed, TimeConnected and Messages become ObservableProperty partial properties in the style of MainViewModel, because Avalonia bindings need properties. A method Update(JsonElement peer) sets them from the JSON of one peer and takes over the parsing that PollNetworks does today. Messages stays a List of MessageSnapshot that Update replaces as a whole, because a message is only displayed.
+
+# Expander state
+The property IsExpanded is removed from Peer, and its binding is removed from the Expander in NetworkView. Because a Peer stays in its ObservableCollection, the ItemsControl keeps the container of the Peer, and the Expander keeps its own state, the expansion included.
+
+# NetworkSnapshot
+NetworkSnapshot becomes a class with the fixed Name and Peers as an ObservableCollection of Peer. A method Update(JsonElement peers) removes each Peer whose IP no longer appears in the array, appends a new Peer for each new IP and calls Update on every Peer of the array.
+
+# MainViewModel
+Networks becomes an ObservableCollection of NetworkSnapshot that MainViewModel creates once, instead of a list that PollNetworks replaces. PollNetworks posts the getNetworks result to the UI thread as today and there finds the NetworkSnapshot by name, appends one for a new name and calls its Update with the peer array of the network. The node always returns the same networks, Bitcoin and BToken, so no network is ever removed. The carrying over of IsExpanded is deleted. The result stays valid inside the posted action, because RPCClient.Dispatch clones it.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>In-place update</Name><Description>Synchronize peers by IP in ObservableCollections</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan></Subplans></Plan>

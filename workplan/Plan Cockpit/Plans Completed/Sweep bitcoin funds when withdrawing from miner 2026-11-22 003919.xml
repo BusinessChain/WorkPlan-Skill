@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Sweep bitcoin funds when withdrawing from miner</Name><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Description># Goal
+Withdrawing bitcoin funds from the miner is an edge case. It becomes a sweep that stops the miner itself, so the withdrawal needs neither a value nor a check whether the miner is stopped.
+
+# BTokenCore
+RPCServer.WithdrawBitcoin first calls Node.MinerBToken.StopMining and then AnchorerBitcoin.CreateTXWithdrawal.
+
+AnchorerBitcoin.CreateTXWithdrawal loses its parameter value and spends all free outputs of the miner's bitcoin wallet, as many as COUNT_INPUTS_MAX allows, to the target address, minus the fee and without change output. Outputs that unconfirmed anchors still lock stay behind; right after the miner stops, such leftovers are acceptable.
+
+# GUI
+Without the field "Value in satoshis", the form "Withdraw bitcoin" and the form "Withdraw Miner revenue" both take only an address and a fee. They merge into one withdrawal form in WithdrawalView. The withdrawal that opens it decides the form's title, the balance it shows, the bitcoin funds or the miner's revenue, and the request its Send button sends, withdrawBitcoin or withdrawRevenueMiner.
+
+# Revenue withdrawal
+The withdrawal of the miner's BToken revenue stays a sweep of all funded miner accounts, because the miner never spends its BToken revenue, so choosing an amount gains nothing.</Description><Subplans><Subplan><Number>2</Number><Name>Merge forms</Name><Description>Merge both miner withdrawal forms into one</Description><Implementation><Name>Merge forms</Name><Solution># Current mechanism
+WithdrawalView.axaml holds two overlays: the bitcoin form, visible while MainViewModel.MinerWithdrawal is set, with AddressWithdrawal and FeeWithdrawal, and the revenue form, visible while MainViewModel.MinerWithdrawalRevenue is set, with the line "Revenue: ...", AddressRevenue and FeeRevenue. MainViewModel opens them with OpenWithdrawal and OpenWithdrawalRevenue, closes both with CancelWithdrawal, and sends with WithdrawBitcoin and WithdrawRevenueMiner. Miner.MarkErrors maps RPC parameters per request through PropertiesParameterByMethod, only because the two forms bind different properties.
+
+# Miner
+Blockchain.Miner in BTokenGUI\Models\Miner.cs drops AddressRevenue and FeeRevenue; both withdrawals use AddressWithdrawal and FeeWithdrawal. Since "address" and "fee" then map to the same properties for both requests, PropertiesParameterByMethod collapses back into one map PropertiesParameter with "address", "fee" and "budget", and MarkErrors loses its parameter method again, with its callers SendRequestMiner and MainViewModel adjusted.
+
+# MainViewModel
+MinerWithdrawalRevenue goes away; MinerWithdrawal alone decides whether the form is visible. MainViewModel gets the observable properties MethodWithdrawal, the request name withdrawBitcoin or withdrawRevenueMiner, TitleWithdrawal and BalanceWithdrawal. OpenWithdrawal(miner) for "Withdraw bitcoin" and OpenWithdrawalRevenue(miner) for "Withdraw Miner revenue" both call one private method that clears the miner's errors and sets MinerWithdrawal, MethodWithdrawal, TitleWithdrawal ("Withdraw bitcoin" or "Withdraw Miner revenue") and BalanceWithdrawal ("Funds: " with Miner.Funds or "Revenue: " with Miner.Revenue). The balance is taken when the form opens. CancelWithdrawal sets only MinerWithdrawal to null.
+
+WithdrawBitcoin and WithdrawRevenueMiner merge into one command Withdraw. It sends MethodWithdrawal with "address" AddressWithdrawal and "fee" FeeWithdrawal. On success it writes into Miner.StateWithdrawalLast "Sent withdrawal {hash}." for withdrawBitcoin, or "The Miner sent {countPayments} payments of {value} in total." for withdrawRevenueMiner, and sets MinerWithdrawal to null. On failure it calls MarkErrors and otherwise sets ErrorWithdrawal, as WithdrawBitcoin does today.
+
+# View
+WithdrawalView.axaml keeps one overlay Grid, no longer wrapped in a Panel. It shows TitleWithdrawal as title and BalanceWithdrawal below it, then the Grid bound to MinerWithdrawal with the rows "Address" for AddressWithdrawal and "Fee in satoshis" for FeeWithdrawal, the error line, and the buttons Send, bound to WithdrawCommand, and Cancel.
+
+ChainView.axaml keeps both buttons in the Miner panel; "Withdraw Miner revenue" stays bound to OpenWithdrawalRevenueCommand.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Merge forms</Name><Description>Replace both withdrawal forms with one form</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>1</Number><Name>Sweep bitcoin</Name><Description>Stop miner and sweep bitcoin funds on withdrawal</Description><Implementation><Name>Sweep bitcoin</Name><Solution># BTokenCore: stop the miner
+RPCServer.WithdrawBitcoin(iDAccount, value, fee) in BTokenCore\RPCServer.cs loses its parameter value. Inside its BlockchainBToken.RunLocked it first calls Node.MinerBToken.StopMining, the same method RPCServer.StopMining runs under the same lock, and then Node.AnchorerBitcoin.CreateTXWithdrawal(iDAccount, fee). The dispatch case "withdrawBitcoin" no longer reads the parameter "value". The response keeps "hash" and "fee", and "value" becomes the value of the withdrawal output of the transaction.
+
+# BTokenCore: sweep
+AnchorerBitcoin.CreateTXWithdrawal in BTokenCore\Bitcoin\AnchorerBitcoin.cs loses its parameter value. It takes all outputs of LoadOutputsFree(LoadAnchorsUnconfirmed()...), at most COUNT_INPUTS_MAX of them, ordered by value descending as today, and computes the withdrawal value as their sum minus the fee. Outputs that unconfirmed anchors lock stay behind, which is accepted.
+
+If the withdrawal value is below VALUE_DUST_P2PKH, it throws a ProtocolException naming the parameter "fee", saying that the free funds minus the fee do not reach the dust limit. The early check on value and the change output go away, because a sweep has no change. SendTX, IDsOutputWithdrawn and the console line stay, with the console line printing the withdrawal value.
+
+# GUI
+In BTokenGUI\ViewModels\MainViewModel.cs WithdrawBitcoin no longer sends "value". In BTokenGUI\Models\Miner.cs the property ValueWithdrawal and its entry "value" in PropertiesParameterByMethod for "withdrawBitcoin" go away. In BTokenGUI\Views\WithdrawalView.axaml the bitcoin form loses the row "Value in satoshis", so its Grid keeps two rows, the bitcoin address and the fee.
+
+# Order
+The item Sweep withdrawal changes only BTokenCore; the GUI still sends "value", which the node then ignores, so nothing breaks. The item Drop value then removes the field from the GUI.</Solution><ImplementerItem>2</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Sweep withdrawal</Name><Description>Stop miner, sweep free outputs in BTokenCore</Description><Committed>true</Committed><Status></Status></Item><Item><Number>2</Number><Name>Drop value</Name><Description>Remove value field from bitcoin withdrawal form</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan></Subplans></Plan>

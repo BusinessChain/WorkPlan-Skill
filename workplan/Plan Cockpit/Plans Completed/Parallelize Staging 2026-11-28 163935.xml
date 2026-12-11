@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Parallelize Staging</Name><Repository>C:\Users\reto\source\repos\WorkplanCopy</Repository><Description># Goal
+The items of a step are staged in parallel, each by its own agent that the Stage macro starts itself. No agent implements more than its own item, because its item's description tells it which part of the solution is its job, and no relay through Claude can hand it more.
+
+# Working copy
+The plan never changes the original Cockpit or the original workplan skill folder, so that the Cockpit running the plan never saws off the branch it sits on. Its first step copies the whole folder structure of the workplan skill into the folder C:\Users\reto\source\repos\WorkplanCopy, and every later step works on that copy. That folder lies outside the temporary folder, so that no cleanup removes it, and outside .claude\skills, so that Claude never loads the copy as a second workplan skill. The macros find their Communication folder relative to the Cockpit's own path, so the copied Cockpit works on its own. The plan's repository is the copy.
+
+# Items cut for parallel work
+Create Items cuts a step into items that are thematically independent, so that they can be implemented in parallel. Two items may change the same function, as long as neither builds on the other, because a change in one item then never breaks the other. The solution holds one section per item, next to the sections that give every item its context.
+
+# Agents started by the macro
+The Stage macro starts the agent itself: claude.exe headless with the item's message, in the plan's repository. The message holds the master plan's description and the step's description as context, the whole solution of the item's implementation sheet, uncut, and the item's description, which tells the agent what of this is its job. The agent gets neither the descriptions of the other items nor the solutions and items of other implementation sheets. It starts claude.exe through WMI's Win32_Process.Create, which runs it without a visible window and returns its process id; WScript.Shell's Exec would open a console window and leave claude.exe's output unread, which can keep it from exiting.
+
+The Stage macro passes claude.exe an --add-dir for every project that the repository's solution references and that lies on this machine, so that an agent can also edit the referenced repositories, such as BTokenCore, outside its working directory.
+
+Every agent runs at xhigh effort, which the Stage macro passes with --effort.
+
+# Reuse of agents
+Loading the code's context takes an agent a lot of time, so the Stage macro reuses agents. When Stage is pressed, the macro takes an agent that is ready to use, one that has finished its previous item, and resumes its session with claude.exe -p --resume and the agent's session id, so that the agent keeps its loaded context and gets the new item's message. Only when no agent is ready does the macro start a fresh one. Agents are reused across steps as well, not only within one step.
+
+# Agents sheet
+The agent pool and the agents' states live on a separate sheet of the Cockpit, so that Reto sees which agents are running and which are ready to use, and at which effort. Each row holds one agent with its session id, its process id, its state, its effort and the item it works on. A finished agent's claude.exe process exits, and its row stays on the sheet as ready to use.
+
+# Permissions
+A headless agent cannot ask Reto for approval, so its permissions are configured in advance in a settings file of the staging agents' own, which the Stage macro passes to claude.exe with --settings. The repository's .claude/settings.json stays untouched, so that these rules apply only to the staging agents and never to Reto's or Claude's own sessions in the repository. An agent is allowed the same tools as Claude, except git and any shell, so that it only reads and edits the code through the file tools.
+
+The agents work only on the code in the repository and never access the Cockpit for anything. Only Reto and Claude work on the Cockpit's macros.
+
+The global CLAUDE.md does not import the workplan skill, so that no agent runs the skill's start of a session; Reto's own sessions load the skill through their start prompt. The talking skill, which the global CLAUDE.md still imports, does no harm in an agent, because the Stage message orders the item's implementation and so counts as a concrete approval.
+
+# Concurrent edits
+No agent builds the code, and no lock guards the code's files. Edit and Write already refuse to write a file that changed since the agent last read it, so an agent that loses the race against another agent re-reads the file and edits it again. Reading the code and working out a change, most of an agent's time, run in parallel.
+
+# Communication folder
+An agent has no shell, so it can neither rename nor delete a file. It therefore talks to the Cockpit only by writing new message files into a dedicated communication folder, whose path the Stage macro passes to it. Every message file is additive: an agent only ever creates new ones, and the Cockpit's VBA reads them and cleans up every file it has handled.
+
+# Stage buttons
+Every item has its own Stage button, so that several items are staged at once. As long as an item waits for its agent to finish, its Stage button animates and cannot be clicked, so that no second agent starts on the same item.
+
+# Results
+The workplan tool is sequential, so every other button macro keeps blocking until its response arrives. Only the Stage macro returns right after starting its agent, so that Excel stays usable and further Stage buttons can be pressed while the agents run.
+
+When the agent has finished its item, it writes a "staging finished" message, naming its item, into the communication folder, which says only that it has finished, nothing about success. The Cockpit polls with Application.OnTime every five seconds, because an agent normally needs minutes for its item, and a poll is nothing more than reading the timestamps of the communication folder's files.
+
+The finished message is binary: the Cockpit does nothing with it but report the item as finished instead of ongoing.
+
+# Agents that end without finishing
+A poll also checks by its process id whether each pending agent's claude.exe process still runs. When the process has ended without sending its finished message, the agent crashed or gave up: the Cockpit shows that the agent ended without finishing, which says nothing about the item's success either, and stops waiting for that agent.
+
+The half-finished edits of such an agent stay in the code, because no item commit exists to revert to. Reto lives with that situation and recovers from it by hand.
+
+# Stop button
+An agent that keeps running without ever sending its finished message would make the Cockpit wait forever. Every running agent therefore has a Stop button, with which Reto ends the agent's claude.exe process by its process id, and the Cockpit stops waiting for that agent.
+
+# Restart of the Cockpit
+The poll lives only in VBA memory, so a VBA reset or a restart of Excel stops it, while the agents keep running. When the Cockpit opens, it restarts its poll. Because the finished messages stay in the communication folder until the VBA has handled them, and the saved Agents sheet keeps every agent's session id and process id, the restarted Cockpit still picks up the finished messages, and crash detection and the Stop button keep working for agents started before the restart.
+
+# Problems of an agent
+An agent that runs into a problem with its item tries to tell Claude through SendMessage. Claude tries to help the agent or informs Reto. Nothing relies on that message arriving, because it is untested whether SendMessage works from claude.exe -p; a problem that never reaches Claude shows up at the latest when Reto commits the step. Claude does not check the agents' changes otherwise.
+
+# Commits
+Commit and seal move from the items to the step, because parallel edits leave no commit that holds exactly one item. No agent commits. Reto commits the step as a whole, and the step carries the seal. A build failure caused by an item shows up at the latest when Reto builds the code to commit the step.
+
+The Implementation column of the sheet "Plan", which today holds the CreateImplementation button, holds per step the commit and revert buttons and the seal, with the same logic as today's Source Control column of an implementation sheet.
+
+# Step creation
+CreateSubplan creates the new step's implementation sheet right away, with an empty solution, and the CreateImplementation button disappears. Create Items on that sheet then writes its solution and items: with the empty solution as input, Claude writes the solution from scratch in its UpdatedSolution. Without item seals, Create Items sends no committed items, and a repeated Create Items press may overwrite items whose changes are already in the code; their agents then simply find the work done.
+
+# Removal of the current Stager logic
+Parallel agents replace the whole current staging: the Implementer group that walks from item to item with its Stage, Commit and Revert buttons, the choice between "Agent xHigh" and "Claude", the long-lived Stager agent of the workplan skill and Claude's relay of Stage messages.</Description><Subplans><Subplan><Number>5</Number><Name>Reuse Agents</Name><Description>Pool agents on an Agents sheet and resume ready sessions.</Description><Implementation><Name>Reuse Agents</Name><Solution># Context
+The Cockpit to change is C:\Users\reto\source\repos\WorkplanCopy\Plan Cockpit\Cockpit.xlsm, edited through Excel. Today LaunchAgent starts a fresh agent for every Stage press and keeps its process id in the module-level Collection AgentProcesses, which a VBA reset or a restart of Excel loses. This step keeps the agent pool on a sheet of its own, so that a Stage press resumes an agent that is ready to use, with its loaded context, and so that crash detection and the Stop buttons survive a restart.
+
+A claude.exe session belongs to the working directory it ran in, so an agent can only be resumed in the same repository. The pool therefore records each agent's repository, and agents are reused across steps and plans whenever the repository matches.
+
+# Agents Sheet
+A new sheet "Agents" follows the dark mode of the Cockpit's sheets; Claude creates it as a copy of the sheet XMLDocuments, made visible, with its content cleared, the title "AGENTS" in B2 and the header row 4 with the columns Session, Process, State, Effort, Item and Repository in B to G. Every row from row 5 on holds one agent: its session id, the process id of its running claude.exe or nothing, its state "running" or "ready", its effort, the key of the item it works on, sheet name and item number as in LaunchAgent, and the repository it runs in. The Cockpit saves the sheet like every other, so the pool survives a restart.
+
+The Collection AgentProcesses disappears. A new Function AgentRow(key) returns the row of the agent working on the item key, or 0. IsAgentRunning, StopItem and EndAgent read the process id from that row instead of the Collection. EndAgent sets a finished agent's row to "ready" and clears its process and item; for an agent that ended without finishing or was stopped, it deletes the row, because its session may have broken off in the middle of an edit.
+
+# Resume Agents
+LaunchAgent looks for the first row of the sheet "Agents" whose state is "ready" and whose repository equals the cell PlanRepository. If it finds one, it starts claude.exe with --resume and that row's session id; otherwise it adds a new row with a fresh session id, a random UUID version 4 that a new Function NewSessionId builds with Rnd after Randomize, and starts claude.exe with --session-id. The rest of the command line stays as today. Either way it writes the process id, the state "running", the effort "xhigh", the item's key and the repository into the row.</Solution><ImplementerItem>2</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Agents Sheet</Name><Description>Keep the agent pool on a new sheet Agents.</Description><Committed>true</Committed><Status></Status></Item><Item><Number>2</Number><Name>Resume Agents</Name><Description>LaunchAgent resumes a ready agent of the same repository.</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>4</Number><Name>Launch Agents</Name><Description>Let per-item Stage buttons start headless agents in parallel.</Description><Implementation><Name>Launch Agents</Name><Solution># Context
+The Cockpit to change is C:\Users\reto\source\repos\WorkplanCopy\Plan Cockpit\Cockpit.xlsm, edited through Excel. Each item of an implementation sheet gets its own Stage button, which starts a headless agent and returns at once, so that several agents run in parallel while Excel stays usable. The Implementer group, which walks from item to item, disappears. Reusing agents and the Agents sheet follow in a later step, so in this step every Stage press starts a fresh agent, and the agents' process ids live in VBA memory.
+
+The agents' communication folder is Plan Cockpit\Communication\Agents. Its files are additive: the Stage macro writes the item's message file there, the agent writes its finished file there, and the VBA deletes both once it has handled the finished file. The watcher of the workplan skill only watches ExcelToClaude.txt in the folder above, so the agents' files never reach Claude as Excel messages.
+
+An item's state lives in its Status cell, column 6 of the implementation sheet, which BuildPlanXML already writes into Plan.xml: "ongoing" while its agent runs, "finished" after its finished file arrived, "ended without finishing" when its agent's process ended without one, and "stopped" after Reto stopped it.
+
+# Agent Launch
+A new Sub LaunchAgent(ws, r) stages the item in row r of the implementation sheet ws. It builds the Stage message with CreateScaffoldXMLMessage("Stage") and WritePlanFields as today, plus the solution, the item's name and description and a new field FinishedFile, the path Communication\Agents\Finished &lt;sheet name&gt; &lt;item number&gt;.xml. It saves the message as Communication\Agents\Stage &lt;sheet name&gt; &lt;item number&gt;.xml, creating the folder when missing, sets the item's Status to "ongoing" and starts the agent.
+
+The agent is started through WMI: a Win32_ProcessStartup instance with ShowWindow 0 and Win32_Process.Create with the repository of the cell PlanRepository as working directory, which returns the process id. LaunchAgent stores that id in a module-level Collection keyed by sheet name and item number. The command line is the new constant CLAUDE, C:\Users\reto\.local\bin\claude.exe, with -p and the prompt "Read the file &lt;message path&gt; and do what its field Instruction says.", --effort xhigh, --settings with the path of Plan Cockpit\StagingAgentSettings.json, --add-dir for Communication\Agents, and an --add-dir for every project directory that a .sln file in the repository's root references, when that directory lies outside the repository and exists on this machine.
+
+The new file Plan Cockpit\StagingAgentSettings.json sets permissions with defaultMode acceptEdits and denies Bash and PowerShell, so that an agent reads and edits only through the file tools and never uses git or a shell.
+
+InstructionsMessages\InstructionStage.txt is rewritten for the agent: it implements exactly the item of ItemName and ItemDescription, with the master plan and the step's description as context and the whole Solution, of which the item's description says which part is its job. It never builds the code, never uses git and never accesses the Cockpit. When Edit or Write refuses a file because it changed since the agent read it, the agent reads the file again and redoes its edit. When it runs into a problem it cannot solve, it tries to tell Claude through SendMessage. When it has finished its item, it writes the file of FinishedFile with the content &lt;StagingFinished/&gt;. On the sheet XMLDocuments, the Stage row with the source Dialog FormChoice and the element Stager is deleted, and a Stage row for the input element FinishedFile is added.
+
+# Stage Buttons
+A new Sub PlaceStageButtons(ws) gives every item row of an implementation sheet a button "ButtonStage &lt;item number&gt;", centered in column 5, with OnAction StageItem, and a button "ButtonStop &lt;item number&gt;" at the right edge of column 5, with OnAction StopItem; it deletes buttons whose item no longer exists. The Stage buttons copy the template sheet's ButtonStageImplementer, the Stop buttons the sheet "Plan"'s ButtonDelete. Both are visible only on the newest, unsealed step's sheet, the Stop button only while its item is "ongoing". WriteItems, CreateItem, RemoveLastItem, ImportImplementation and PlacePlanButtons call it.
+
+StageItem takes the row from the clicked button and calls LaunchAgent, after the same checks of the item's cells as StageImplementation today, and starts the poll if it is not running. StopItem asks "Stop the agent of item &lt;number&gt;?", terminates the process by its id through WMI, sets the Status "stopped", deletes the item's Stage message file and removes the id from the Collection.
+
+The poll, Sub PollAgents, runs through Application.OnTime every second while any item of any implementation sheet is "ongoing". On every tick it rotates the Stage buttons of ongoing items by 30 degrees around their center, as SendToClaude spins a button today, and their OnAction stays empty, so that they cannot be clicked. On every fifth tick it handles the communication folder: for every finished file it sets the item's Status "finished", deletes the finished file and the Stage message file and removes the id; for every id in the Collection whose process no longer runs, found by a Win32_Process query on the process id, and without a finished file, it sets the Status "ended without finishing" and deletes the Stage message file. An item that is no longer ongoing gets its Stage button back unrotated with OnAction StageItem. Workbook_Open starts the poll after ProtectSheets, so that a restarted Cockpit still picks up the finished files.
+
+# Remove Implementer
+StageImplementation, MoveImplementer, FitTrack and the constant TRACK_GAP disappear, together with the shapes Implementer and ImplementerTrack on every implementation sheet. On the template sheet Implementation, the group Implementer is ungrouped: ButtonStageImplementer and CommitImprint stay there as hidden style sources, ButtonCommitImplementer and ButtonRevertImplementer and ImplementerTrack are deleted, and AddStepSeal and PlaceStageButtons take their source shapes directly from the template sheet. CreateSeal is renamed CopyShape, because it now copies buttons too.
+
+SendToClaude loses its spinning button, because no blocking button spins anymore. SelectImplementationCell no longer moves anything on a click into column 5. BuildPlanXML no longer writes ImplementerItem, and ImportImplementation no longer reads it. CreateItems and RemoveLastItem no longer move the Implementer, and PlacePlanButtons shows Create Items on the newest unsealed sheet without touching the Implementer.
+
+# Update Skill
+In the copy's SKILL.md, the long-lived Stager and Claude's relay of Stage messages disappear: step 4 of the start of a session, the paragraph about Stage messages with the field Stager, and the Stager exception in "Claude starts every agent for an Excel message other than the Stager at high effort". The sentence that the Stager does nothing but staging goes too. The skill says instead that every Stage button starts its own headless agent through the Stage macro, that its message never reaches Claude, and that an agent may report a problem to Claude through SendMessage, which Claude answers by helping the agent or informing Reto.</Solution><ImplementerItem>4</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Agent Launch</Name><Description>LaunchAgent starts a hidden headless agent with its message file.</Description><Committed>true</Committed><Status></Status></Item><Item><Number>2</Number><Name>Stage Buttons</Name><Description>Per-item Stage and Stop buttons with animation and a poll.</Description><Committed>true</Committed><Status></Status></Item><Item><Number>3</Number><Name>Remove Implementer</Name><Description>Remove the Implementer group, its track and StageImplementation.</Description><Committed>true</Committed><Status></Status></Item><Item><Number>4</Number><Name>Update Skill</Name><Description>Replace the Stager and Stage relay in SKILL.md.</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>3</Number><Name>Cut Items</Name><Description>Make Create Items cut thematically independent items for parallel staging.</Description><Implementation><Name>Cut Items</Name><Solution># Context
+Create Items is answered from the instruction file Plan Cockpit\InstructionsMessages\InstructionCreateItems.txt of the copy, which the Create Items macro sends as the field "Instruction". The file has LF line endings and no byte order mark, and both stay. The macros stay unchanged in this step.
+
+# Cut Independently
+In the copy's InstructionCreateItems.txt, the three sentences about grouping and ordering are replaced. Today they say that Claude groups the changes into the thematically smallest items that can be implemented in one go without breaking existing code, that an item without a purpose of its own is merged into the item that first uses it, and that items building on others come after them.
+
+The new text says that Claude groups the changes into items that are thematically independent, so that separate agents can implement them in parallel and in any order. Two items may change the same function, as long as neither builds on the other, because a change in one item then never breaks the other. Changes that build on each other belong to one item. An item without a purpose of its own is merged into the item that uses it. The text also says that the field "UpdatedSolution" holds one section per item, next to the sections that give every item its context.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Cut Independently</Name><Description>Rewrite InstructionCreateItems.txt to cut independent items with one section each.</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>2</Number><Name>Move Commits</Name><Description>Move commit, revert and seal from items to steps.</Description><Implementation><Name>Move Commits</Name><Solution># Context
+Commit and seal move from the items to the steps. A step's seal is a shape named "Committed &lt;step number&gt;" in the Implementation column, column 5, of the sheet "Plan", created by CreateSeal with the styling that PlacePlanButtons gives today's copied step seals: fill transparency 0.6, soft edge 2, and a font glow. Its source shape is the CommitImprint of the Implementer group on the template sheet "Implementation". HasSeal stays the generic test for a seal and is now used for steps only. Only the newest step, in row 11 of the sheet "Plan", can be committed or reverted.
+
+This step does not yet replace the staging. The Implementer group keeps its Stage button; its ButtonCommitImplementer, ButtonRevertImplementer and CommitImprint stay in the group but are never shown again, because a later step removes the whole group. The Cockpit to change is C:\Users\reto\source\repos\WorkplanCopy\Plan Cockpit\Cockpit.xlsm; its macros are edited through Excel, never in the original Cockpit.
+
+# Seal Steps
+The sheet "Plan" gets two new buttons in the Implementation column of row 11, ButtonCommitStep and ButtonRevertStep, copied in style from ButtonCommitImplementer and ButtonRevertImplementer of the template sheet "Implementation", with OnAction CommitStep and RevertStep.
+
+A new Sub AddStepSeal(plan, r) creates the step seal described in the context, with OnAction ShowCommitMessage. CommitStep calls it for row 11 when that step has no seal yet, then PlacePlanButtons and saves. RevertStep asks "Revert the commit of step &lt;number&gt;?", deletes the seal of row 11, calls PlacePlanButtons and saves.
+
+LastItemCommitted disappears; its callers test HasSeal(plan, r) instead. LastStepCommitted tests HasSeal(ws, 11) and reports "Step &lt;number&gt; is not committed yet."; CreateSubplan's list of approved subplans and ArchivePlan's check for the archive "Completed" follow through these two. ShowCommitMessage builds its text from the plan's title and the step's name in column 3 of the clicked seal's row.
+
+PlacePlanButtons no longer copies a seal from an implementation sheet: for every row it positions an existing step seal in column 5 and paints its cell with PaintSealCell, and paints unsealed cells plain. ButtonCommitStep is visible when the step of row 11 has an implementation sheet and no seal, ButtonRevertStep when it has a seal; both are centered on row 11. An implementation sheet shows Create Items and the Implementer only while it is the newest step's sheet and that step has no seal.
+
+BuildPlanXML writes a field Committed, true or false, into every Subplan. ImportPlan creates the step seal with AddStepSeal for every subplan whose Committed field is true, and, for archives written before this step, for every subplan whose implementation's last item has Committed true.
+
+# Unseal Items
+CommitImplementer, RevertImplementer, AddSeal and ShowImplementer disappear. MoveImplementer moves the Implementer group to the row and shows only its ButtonStageImplementer. After a successful Stage response, StageImplementation moves the Implementer to the next item, if there is one, instead of showing Commit and Revert.
+
+SelectImplementationCell moves the Implementer to any item whose Source Control cell is clicked, without the seal condition. PlaceDeleteButton shows the item delete button whenever the sheet has more than one item. CreateItem no longer moves the Implementer.
+
+CreateItems no longer collects committed items: it always rewrites the items from row 11 on and warns "The items will be overwritten." when any item has content. RequestItems loses its committed parameter, and its callers, CreateItems and CreateImplementation, pass none. The row "Create Items, Implementation\committed items, CommittedItems" of the sheet "XMLDocuments" is deleted, and so is the sentence about the field "CommittedItems" in InstructionsMessages\InstructionCreateItems.txt.
+
+BuildPlanXML no longer writes the fields Staged and the items' Committed. ImportImplementation no longer creates item seals or reads Staged; it still restores each item's Status and the Implementer's row from ImplementerItem.
+
+# Create Sheets
+CreateSubplan creates the new step's implementation sheet right away with CreateNewSheetImplementation and sets its ImplementationTitle to the step's name. Because every step now has its sheet, CreateSubplan always requires LastStepCommitted when a step exists, and its warning about overwriting a step without implementation disappears.
+
+The Subs CreateImplementation and DeleteImplementation and the shapes ButtonCreateImplementation and ButtonDeleteImplementation of the sheet "Plan" disappear, together with their lines in PlacePlanButtons and the caller name ButtonCreateImplementation in SendToClaude's spinning button. DeleteSubplan deletes the step of row 11 together with its implementation sheet. The sheet "Plan"'s ButtonDelete is visible when more than one step exists and the step of row 11 has no seal.
+
+# Update Texts
+In the copy's SKILL.md, the paragraph about committed items says instead: a step is committed when its Implementation cell on the sheet "Plan" carries the seal, a shape with the text "Committed"; only then does the Create button of the sheet "Plan" add the next step; once a newer step exists or the step is committed, its implementation sheet hides Create Items and the Implementer.
+
+In InstructionsMessages\InstructionUpdatePlan.txt, committed steps replace committed items as the source of truth: Claude compares the plan with the steps in Plan.xml marked as committed, their solutions and items, together with the code they changed.</Solution><ImplementerItem>4</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Seal Steps</Name><Description>Give each step commit, revert and seal on sheet Plan.</Description><Committed>true</Committed><Status></Status></Item><Item><Number>2</Number><Name>Unseal Items</Name><Description>Remove item seals, leaving the Implementer only staging items.</Description><Committed>true</Committed><Status></Status></Item><Item><Number>3</Number><Name>Create Sheets</Name><Description>CreateSubplan creates the implementation sheet, removing CreateImplementation.</Description><Committed>true</Committed><Status></Status></Item><Item><Number>4</Number><Name>Update Texts</Name><Description>Describe step seals instead of item seals in texts.</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>1</Number><Name>Copy Workplan</Name><Description>Copy the whole workplan skill folder structure into WorkplanCopy.</Description><Implementation><Name>Copy Workplan</Name><Solution># Copy
+The step copies the whole folder C:\Users\reto\.claude\skills\workplan, with all its subfolders, into the new folder C:\Users\reto\source\repos\WorkplanCopy. The copy includes the .git folder, so that WorkplanCopy is a git repository with the full history, in which Reto commits the plan's later steps.
+
+The copy leaves out the files of the Communication folder, which exist only while an Excel message is pending, and Excel's lock files starting with ~$. The Communication folder itself is copied empty, because the copied Cockpit finds it relative to its own path.
+
+# Original untouched
+The step changes nothing in the original folder. The original Cockpit, which runs this plan, stays open while the copy is made; its saved file on disk is what gets copied.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Copy Folder</Name><Description>Copy the workplan folder with .git into WorkplanCopy.</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan></Subplans></Plan>

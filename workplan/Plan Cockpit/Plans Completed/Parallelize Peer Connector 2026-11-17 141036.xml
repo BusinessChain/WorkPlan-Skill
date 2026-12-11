@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Parallelize Peer Connector</Name><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Status>approved</Status><Description># Goal
+Outbound Peers connect quickly, also when connection attempts to some IPs hang, as they do in the Android emulator.
+
+# Cause
+StartPeerConnectorOutbound of Network tries one IP at a time: it awaits peer.Start, which connects and waits for the handshake, before it picks the next IP. SocketTCP.Start awaits TcpClient.ConnectAsync without a timeout. In the emulator, which has no IPv6 route, a connection to an IPv6 address or to an unresponsive IP hangs for minutes, and so a single hanging attempt stalls every other one. CountMaxOutboundConnections, 8, is only the limit of outbound Peers, not a number of parallel attempts.
+
+# Connect timeout
+SocketTCP.Start ends a connection attempt that has not succeeded within a few seconds, so that a hanging IP fails fast and is removed from IPAddresses like any failed one.
+
+# Parallel attempts
+The peer connector starts as many connection attempts in parallel as outbound slots are free, counting the attempts still running against CountMaxOutboundConnections. An IP whose attempt is running is no candidate for another attempt.</Description><Subplans><Subplan><Number>2</Number><Name>Parallel Attempts</Name><Description>Run outbound connection attempts in parallel</Description><Implementation><Name>Parallel Attempts</Name><Status>approved</Status><Solution># Running attempts
+Network gets a list PeersHandshakeOutbound beside PeersHandshakeInbound. It holds the outbound Peers whose connection attempt is running, from their creation until peer.Start has ended, guarded by LOCK_Peers.
+
+# Peer connector loop
+StartPeerConnectorOutbound counts the outbound Peers in Peers plus PeersHandshakeOutbound against CountMaxOutboundConnections and waits TIMESPAN_LOOP_PEER_CONNECTOR_SECONDS when no outbound slot is free, as before. The candidate IPs exclude the IPs of Peers and of PeersHandshakeOutbound. When an outbound slot is free and a candidate IP exists, the loop creates the Peer with CreatePeer, adds it to PeersHandshakeOutbound inside the same lock, starts the attempt without awaiting it and continues at once, so that it fills every free outbound slot in one pass. The seed lookup when no candidate IP is left stays unchanged.
+
+# Attempt
+A new method StartPeerOutbound(peer), the counterpart of StartPeerInbound, takes over the body of the former try block: it registers the disposal of the socket on CancellationStop, awaits peer.Start, and adds the Peer to Peers unless CancellationStop is cancelled or the Peer is disposed. On failure it disposes the socket and removes the IP from IPAddresses. Its finally block removes the Peer from PeersHandshakeOutbound. The one-second delay after a failure is dropped, because the failure no longer blocks the loop and the loop itself paces the next attempt.
+
+# Tests
+The testbench starts nodes with CountMaxOutboundConnections of 1 by default, where the parallel peer connector behaves like the sequential one.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Parallel attempts</Name><Description>Start outbound attempts concurrently via PeersHandshakeOutbound</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>1</Number><Name>Connect Timeout</Name><Description>Fail hanging TCP connection attempts within seconds</Description><Implementation><Name>Connect Timeout</Name><Status>approved</Status><Solution># Change
+SocketTCP gets a constant TIMEOUT_CONNECT_SECONDS of 5 beside TIMEOUT_SEND_SECONDS. SocketTCP.Start creates a CancellationTokenSource with that timespan, the way SendMessage does for TIMEOUT_SEND_SECONDS, and passes its token to TcpClient.ConnectAsync(IP, Port, token).
+
+# Failure path
+When the timeout elapses, ConnectAsync throws an OperationCanceledException. It passes through Peer.Start to the catch block of StartPeerConnectorOutbound in Network, which already disposes the socket and removes the IP from IPAddresses, so Network needs no change. The disposal of the socket on CancellationStop keeps ending a pending connection attempt as before.
+
+# Scope
+Inbound sockets, built by the constructor SocketTCP(TcpClient), are already connected and skip ConnectAsync, so the timeout affects only outbound connection attempts. The parallel connection attempts belong to a later step.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Connect timeout</Name><Description>Cancel TcpClient.ConnectAsync after TIMEOUT_CONNECT_SECONDS</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan></Subplans></Plan>

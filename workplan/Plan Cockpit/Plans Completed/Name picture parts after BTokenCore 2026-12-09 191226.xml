@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Name picture parts after BTokenCore</Name><Description># Goal
+Parts of the MiningView picture stand for mechanisms of BTokenCore. Following the shared vocabulary of the GUI and BTokenCore, the picture takes the code's word for such a part, and every GUI name for the part begins with that word. BTokenCore keeps its names unchanged.
+
+# Printer nozzle
+The nozzle of the printer, which prints each block onto the rail, stands for the Parser of BTokenCore, which turns a block's bytes into a block, header first and then each TX. The nozzle is called parser.
+
+# Funds tube
+The funds tube, through which the copy of an anchor TX leaves the Bitcoin tank toward the pipe box, stands for the anchorer's field Network, on which the anchorer calls SendTX for every TX it sends, withdrawals included. The funds tube is called network tube, so its GUI names, such as the geometries of the tube and its hose and the route class tubeFunds, begin with TubeNetwork or HoseNetwork instead of TubeFunds or HoseFunds.</Description><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Steps><Step><Number>2</Number><Name>Rename tube</Name><Description>Name the funds tube network tube in the GUI.</Description><Committed>true</Committed><Implementation><Name>Rename tube</Name><Repository></Repository><Solution># Context
+The funds tube's GUI names live only in the MiningView. In MiningView.axaml, the resources GeometryTubeFunds, the tube's center line and the route of the anchor TX's copy, and GeometryHoseFunds, the hose's outline, are defined and used by the tube's drawing and its drop shadow, and the tube's route Path carries the class tubeFunds. In MiningView.axaml.cs, SendCopy traces the copy's route through TraceRoutePath("tubeFunds", ...).
+
+The word Funds in the models, such as Tank.Funds, FundsUnconfirmed or the WithdrawalView, names the Bitcoin tank's funds, not the tube, and stays unchanged.
+
+# Rename tube
+Rename GeometryTubeFunds to GeometryTubeNetwork, GeometryHoseFunds to GeometryHoseNetwork, and the class tubeFunds to tubeNetwork, in MiningView.axaml and in the TraceRoutePath call of SendCopy in MiningView.axaml.cs.</Solution><Items><Item><Number>1</Number><Name>Rename tube</Name><Description>Rename the funds tube's GUI names from Funds to Network.</Description><Status>finished</Status></Item></Items></Implementation></Step><Step><Number>1</Number><Name>Rename nozzle</Name><Description>Name the printer's nozzle parser in the GUI.</Description><Committed>true</Committed><Implementation><Name>Rename nozzle</Name><Repository></Repository><Solution># Context
+The printer's nozzle has no named element in the GUI: neither Printer.cs nor the printer's ControlTheme in MiningView.axaml names it. Its only GUI names are the local variables pointNozzle in MiningView.axaml.cs, which hold the printer's center from FindCenter(printer, ...).
+
+The class Nozzle in Nozzle.cs and its users, such as CanvasNozzles, CanvasNozzlesInbound, MountNozzles, AimNozzles, AimNozzlesBox, FindNozzle and TraceRouteNozzle, draw the nozzles of the peer connections in the Bitcoin and BToken boxes. They are a different object and stay unchanged.
+
+# Rename pointNozzle
+In MiningView.axaml.cs, rename the local pointNozzle to pointParser in StartFlight, where the printed block's route ends at the printer, and in PrintAfter, where the laser aims from the printer at the block's layer.</Solution><Items><Item><Number>1</Number><Name>Rename pointNozzle</Name><Description>Rename the printer's pointNozzle locals in MiningView to pointParser.</Description><Status>finished</Status></Item></Items></Implementation></Step></Steps></Plan>

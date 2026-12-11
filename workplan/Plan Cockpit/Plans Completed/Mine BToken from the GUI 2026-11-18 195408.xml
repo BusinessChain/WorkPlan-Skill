@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Mine BToken from the GUI</Name><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Description># Goal
+Reto starts the BToken miner from BTokenGUI and watches it mine BToken blocks that are anchored in the real Bitcoin network. The plan starts fresh and does not build on an earlier miner plan.
+
+# Architecture
+The plan changes BTokenGUI and BTokenCore. BTokenGUI talks to the node through the node's RPC interface: it polls the snapshots of the networks and the blockchains and sends startMining and stopMining.
+
+The node's state reaches BTokenGUI only through snapshots, never through dedicated RPC methods per value. Each class contributes its part to its owner's snapshot through GetSnapshotState, and BTokenGUI mirrors that ownership: a panel nests where its owner lives in BTokenCore. Miner is a nested class of BlockchainBToken, so the miner's snapshot is part of the BToken blockchain's snapshot and the miner panel nests in the BToken entry of the Chain panel.
+
+Wallet stays a top-level class, and Blockchain owns it through its field Wallet. Nesting Wallet in Blockchain was tried and reverted: Wallet is a plain key store that uses nothing of Blockchain, and BTokenCore-Testbench uses it on its own to sign test transactions, so nesting bought only longer names. Because each blockchain owns its wallet through that field, every blockchain's snapshot carries its wallet, and every blockchain entry has a wallet panel.
+
+Node is the only place where RPCServer's calls take the blockchain semaphore through RunLocked, so that no RPC method can forget the lock; a snapshot that reads TXPool, the account segments or LiteDB must run under it. The abstraction to aim for is Node.GetSnapshotState(countBlocks), one snapshot of the whole node. When a second parameter like countBlocks arises, the parameters are gathered in one configuration that BTokenGUI passes.
+
+In BTokenGUI, MainViewModel.SendRequest and its HttpClient are static, so that the models call the node directly. BTokenGUI talks to exactly one node, and a test of BTokenGUI uses a fake RPC server on the node's RPC endpoint.
+
+# Miner panel
+The miner panel starts and stops the BToken miner of the node and shows the miner's state. Reto enters the parameters countAnchorsPer10Minutes and feeAnchor of startMining in the miner panel. feeAnchor matters on the real Bitcoin network: an anchor counts only when it lands in the next Bitcoin block, and every missed anchor costs real Bitcoin for its replacement.
+
+The miner's state comes from the node, never from a flag in BTokenGUI, because the miner stops itself after an exception. The state says whether the miner runs and what its last mining round did, for example that the accounts or the Bitcoin block tip are not at the tip, or that the Bitcoin wallet holds no output that funds an anchor.
+
+# Wallets
+The wallet panel of the Bitcoin blockchain shows the receiving address of the Bitcoin wallet, so that Reto can send real Bitcoin to it, and its balance, so that Reto sees the anchor fees spent. The wallet panel of the BToken blockchain shows the BToken rewards earned.
+
+The balance of the Bitcoin wallet is the balance once the unconfirmed anchors confirm: an output spent by an unconfirmed anchor counts only with the anchor's change. The balance of the BToken wallet sums the accounts of all keys of the BToken wallet, because the BToken wallet creates new receiving keys, and is unknown while the accounts synchronize.
+
+# Funding the miner wallet
+The Bitcoin wallet registers only P2PKH outputs, so Reto pays to its legacy address. An output of the Bitcoin wallet funds at most one anchor per Bitcoin block, because an output spent by an unconfirmed anchor is occupied, and the anchor's change output becomes usable only after the anchor confirms. So Reto funds the Bitcoin wallet with as many outputs as countAnchorsPer10Minutes demands anchors per Bitcoin block.</Description><Subplans><Subplan><Number>3</Number><Name>Unify snapshot</Name><Description>One node snapshot replaces networks and blockchains</Description><Implementation><Name>Unify snapshot</Name><Solution># Scope
+The step replaces the RPC methods getNetworks and getBlockchains with one RPC method getSnapshotState, which returns the snapshot of the whole node from the new method Node.GetSnapshotState(countBlocks). BTokenGUI polls it once per round instead of twice. The step changes BTokenCore (Node, RPCServer) and BTokenGUI (MainViewModel). No other code calls getNetworks, getBlockchains or Node.GetSnapshotStateBlockchains.
+
+# Node.GetSnapshotState in BTokenCore
+Node.GetSnapshotState(countBlocks) replaces Node.GetSnapshotStateBlockchains and returns a dictionary with the entries "networks" and "blockchains". The entry "networks" holds the dictionary that getNetworks returns today, keyed "Bitcoin" and "BToken" with NetworkBitcoin.GetSnapshotState() and NetworkBToken.GetSnapshotState(). The entry "blockchains" holds the dictionary that GetSnapshotStateBlockchains builds today under RunLocked.
+
+The network snapshots are taken outside RunLocked, because Network.GetSnapshotState guards its peers with its own lock LOCK_Peers and reads nothing that the blockchain semaphore guards; so the semaphore is held no longer than today. The order of the locks stays deadlock free either way: Network.HandleBlockInserted already takes LOCK_Peers while the blockchain semaphore is held, never the reverse.
+
+countBlocks stays a parameter, because BTokenGUI decides how many headers it shows. A configuration object for several parameters comes only when a second parameter arises.
+
+# RPCServer
+RPCServer gets the case "getSnapshotState", which reads countBlocks from the parameters and returns Node.GetSnapshotState(countBlocks). The cases "getNetworks" and "getBlockchains" are removed.
+
+# Polling in BTokenGUI
+PollNode sends one request getSnapshotState with countBlocks COUNT_BLOCKS_NEWEST and reads the networks and the blockchains from the entries "networks" and "blockchains" of the result. The update of Networks and Blockchains in the Dispatcher post stays as it is.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Node snapshot</Name><Description>GUI polls one node snapshot per round</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>2</Number><Name>Show wallets</Name><Description>Miner panel shows wallet address and balances</Description><Implementation><Name>Show wallets</Name><Solution># Scope
+The step shows the receiving address and the balance of the Bitcoin wallet and of the BToken wallet in BTokenGUI. The step changes BTokenCore (Wallet, Blockchain, BlockchainBitcoin, BlockchainBToken, RPCServer) and BTokenGUI (the model Blockchain, ChainView).
+
+The master plan places the wallets in the miner panel. Following the principle of the step "Control miner", that a panel nests where its class lives in BTokenCore, the wallet panel nests in each blockchain's entry of the Chain panel instead: Wallet is a field of the base class Blockchain, so both the Bitcoin and the BToken blockchain have one. The Bitcoin entry shows the address Reto funds, and the BToken entry shows the rewards the miner earns.
+
+# Wallet in the blockchain snapshot
+Blockchain.GetSnapshotState adds the entry "wallet" with addressReceiving, Wallet.AddressAccountReceiving, and balance, from the new abstract method GetBalanceWallet of Blockchain, because each blockchain derives its balance differently.
+
+BlockchainBitcoin.GetBalanceWallet sums the values of OutputsOwnedStored with HeightSpent 0 and subtracts the fees of the unconfirmed anchors from LoadAnchorsUnconfirmed. An unconfirmed anchor spends an owned output into its change, so the result is the balance once the unconfirmed anchors confirm, and an output occupied by an unconfirmed anchor counts only with its change. ParseTXOwned restores each anchor's Fee from the stored field fee. The Bitcoin wallet registers only P2PKH outputs to its keys (BlockchainBitcoin.InsertBlock), so Reto funds it with a payment to its legacy address.
+
+BlockchainBToken.GetBalanceWallet returns null while Synchronizer.IsAccountsAtTip is false, because the account database is incomplete then. Otherwise it sums the balances of the pending accounts, TXPool.LoadAccountPending, of all keys of the BToken wallet, because Wallet.GetHash160KeyReceiving creates a new receiving key whenever the current one cannot receive. For this, Wallet gets the method GetBalance, which takes a function that returns an account's balance and sums it over all keys, like FindHash160KeyFunding takes a predicate, so that Wallet keeps its keys private. A key without an account counts zero. GetBalanceWallet therefore returns a nullable long.
+
+# Locking of getBlockchains
+getBlockchains now reads LiteDB collections and the dictionaries of TXPool, which the network handlers change under the blockchain semaphore. RPCServer therefore builds both blockchain snapshots inside one RunLocked call; both blockchains share the semaphore. A poll of BTokenGUI then waits while the node inserts a block, which only delays the Chain panel's refresh.
+
+# Wallet panel in BTokenGUI
+The model Blockchain gets the observable properties AddressReceiving and BalanceWallet, a string that reads "unknown while the accounts synchronize" when balance is null. Blockchain.Update sets both from the snapshot's entry "wallet". No class Wallet is added to the models, because the wallet is two values that every blockchain has.
+
+The DataTemplate of a blockchain in ChainView gets, below the miner panel and above the blocks, a nested Border with class Panel holding the bold title "Wallet", a SelectableTextBlock with AddressReceiving, so that Reto can copy it, and a SelectableTextBlock with BalanceWallet. The Bitcoin balance reads in satoshis.</Solution><ImplementerItem>2</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Wallet snapshot</Name><Description>Blockchain snapshot carries wallet address and balance</Description><Committed>true</Committed><Status></Status></Item><Item><Number>2</Number><Name>Wallet panel</Name><Description>Chain panel shows each blockchain's wallet</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>1</Number><Name>Control miner</Name><Description>Miner panel starts, stops, shows miner state</Description><Implementation><Name>Control miner</Name><Solution># Scope
+The step adds a miner panel to BTokenGUI that starts and stops the BToken miner of the node and shows the miner's state. Wallet addresses and balances belong to a later step. The step changes BTokenCore (Miner, Blockchain, BlockchainBToken, RPCServer) and BTokenGUI (MainViewModel, the model Blockchain, ChainView).
+
+Because Miner is a nested class of BlockchainBToken in BTokenCore, the miner's snapshot is part of the BToken blockchain's snapshot, the miner panel is a nested panel of the blockchain's entry in the Chain panel, and its model is a nested class Miner of the model Blockchain. Only the BToken entry shows a miner panel, because the Bitcoin blockchain has no miner.
+
+# Miner state in BTokenCore
+Miner gets a string field StateRoundLast that says what the miner's last mining round did. MineBlock sets StateRoundLast at each of its exits: the accounts are not at the tip (Synchronizer.IsAccountsAtTip), the Bitcoin blocks are not at the Bitcoin header tip (BlockchainParent.IsBlockTipAtHeaderTip), Accounts.ComputeHash threw a ProtocolException, TryCreateTXAnchor found no Bitcoin wallet output that funds feeAnchor, or the block at its height now awaits its anchor. The current single condition with two operands splits into two checks, so that the miner panel names the condition that failed. RunTimer sets StateRoundLast to the exception's message when it stops the miner. The two existing Console.WriteLine calls of Miner keep writing their messages, taking the text from StateRoundLast, so that ConsoleHost still logs them.
+
+Miner.StartMining throws a ProtocolException when countAnchorsPer10Minutes or feeAnchor is smaller than one. Today a countAnchorsPer10Minutes of zero ends in a division by zero, and the RPC answer would show only "Attempted to divide by zero."
+
+Miner gets a method GetSnapshotState, named like the existing snapshot methods of headers and networks, that returns a dictionary with isMining (TimerMining is not null), countAnchorsPer10Minutes, feeAnchor and stateRoundLast.
+
+# Miner in the blockchain snapshot
+Blockchain.GetSnapshotState(countBlocks) becomes virtual, like Header.GetSnapshotState, and returns a dictionary instead of the list of blocks: the entry "blocks" holds the list of the newest block headers' snapshots as today. BlockchainBToken overrides it, takes the base dictionary and adds the entry "miner" with MinerBlockchain.GetSnapshotState(). getBlockchains stays unchanged and so delivers the miner with the BToken blockchain.
+
+The item "Miner state" added the RPC method getMiner and the method BlockchainBToken.GetSnapshotStateMiner. The item "Miner panel" removes both, because the override of GetSnapshotState replaces them.
+
+# Miner model in BTokenGUI
+The model Blockchain becomes an ObservableObject and gets the observable property Miner of the nested class Blockchain.Miner, which stays null for a blockchain whose snapshot has no entry "miner". The property is observable because ChainView may create a blockchain's entry before the blockchain's first Update creates its miner. Blockchain.Update takes the blockchain's snapshot, updates the blocks from its entry "blocks" as today, and, when the snapshot has an entry "miner", creates Blockchain.Miner on the first update and calls its Update.
+
+Blockchain.Miner is an ObservableObject with the properties CountAnchorsPer10Minutes and FeeAnchor, which Reto enters, StatusMining, which says whether the node mines and with which countAnchorsPer10Minutes and feeAnchor, and StateRoundLast. Its method Update takes the miner's snapshot and sets StatusMining and StateRoundLast; it never overwrites CountAnchorsPer10Minutes and FeeAnchor, so that Reto's input survives the poll.
+
+Blockchain.Miner gets the commands StartMining and StopMining through the RelayCommand attribute of CommunityToolkit.Mvvm. MainViewModel passes its existing SendRequest as a delegate to the constructor of Blockchain, which hands it to its Miner, so that the RPC handling stays in one place. StartMining sends startMining with countAnchorsPer10Minutes and feeAnchor, StopMining sends stopMining. When SendRequest throws, the command writes the error message into StateRoundLast, so that the miner panel shows why the node refused; the next poll replaces it with the node's state.
+
+# Miner panel in ChainView
+The DataTemplate of a blockchain in ChainView gets, between the blockchain's name and its blocks, a nested Border with class Panel that shows only when the blockchain's Miner is not null. It holds the bold title "Miner", text boxes for countAnchorsPer10Minutes and feeAnchor in satoshis, the buttons Start and Stop, and SelectableTextBlocks for StatusMining and StateRoundLast. MainWindow and MainViewMobile stay unchanged, because the miner panel lives in ChainView.</Solution><ImplementerItem>2</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Miner snapshot</Name><Description>Blockchain snapshot of BToken carries miner state</Description><Committed>true</Committed><Status></Status></Item><Item><Number>2</Number><Name>Miner panel</Name><Description>GUI panel starts, stops, shows miner state</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan></Subplans></Plan>

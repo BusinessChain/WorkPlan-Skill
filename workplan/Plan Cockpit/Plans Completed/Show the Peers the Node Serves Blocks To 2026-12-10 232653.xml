@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Show the Peers the Node Serves Blocks To</Name><Description># Goal
+The mining view shows how the node spreads BToken blocks to its peers by showing each peer the node serves a block to. This covers a block the node mined itself as well as a peer's block that the node relays, which it serves only after inserting it into the chain and so only once it is valid.
+
+# What the GUI leaves out
+The GUI shows neither the node's header announcement nor the peer's request for the block, because these protocol messages would confuse the app user. It shows only the node's response, the served block.
+
+# Serving in parts
+A peer requests a block from the node in parts, each a byte range in a getpart message, and often spreads one block over several peers, so the node may serve it only some parts. The GUI therefore draws no partial block. It mirrors how it shows a download, where the peers that delivered the block's parts pulse inward: every peer the node sends a part of the block to pulses outward.
+
+# Today
+The GUI shows an inbound peer occupying a block slot, from the snapshot's slotsBlocks, which holds only the peers' IPs. The node's newest block skips the block slots and goes to any peer, inbound or outbound, so the GUI shows nothing at all when the node serves a freshly mined or relayed block.
+
+# Change
+BTokenCore reports in its snapshot which block it serves parts of to which peers, and the GUI pulses those peers outward.</Description><Repository>C:\Users\reto\source\repos\BTokenCore;C:\Users\reto\source\repos\BTokenGUI</Repository><Steps><Step><Number>2</Number><Name>Pulse served</Name><Description>The GUI pulses outward every peer the node serves a block.</Description><Committed>true</Committed><Implementation><Name>Pulse served</Name><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Solution># Context
+The snapshot's entry blocksServedBToken, from the step "Report serving", lists records of the node's newest blocks, each with "hash" and "ips", the peers the node served a part of that block to. A record grows over several polls, because peers ask for parts over several seconds, so a peer may first appear in a later poll.
+
+The GUI already shows the anchor TXs sent to Bitcoin peers the same way: MainViewModel.PollNode passes the snapshot's tXsSentBitcoin to Network.UpdateTXsSent, Tank.ShowTXsSent takes the new records through Network.TakeTXsSentNew, whose isReady check holds a record back until its anchor has stopped flying, and adds a Good whose Destination is the list of peer IPs. MiningView.StartFlight lands such a Good, awaits the discharge of the outbound box and calls PulsePeers with isOutward true.
+
+# Take served
+Network keeps the served blocks like the TXs sent: UpdateBlocksServed reads the records, and TakeBlocksServedNew returns per block hash only the peer IPs not shown yet, so a peer that appears in a later poll still pulses and no peer pulses twice. The shown state is kept as pairs of hash and IP, trimmed to the hashes the snapshot still holds. TakeTXsSentNew switches to the same pairs, so the reading of a list of hash and ips records and the taking of new pairs become one shared code in Network that both use, instead of two copies.
+
+MainViewModel.PollNode reads blocksServedBToken and passes it to NetworkBToken.UpdateBlocksServed, next to the call of UpdateTXsSent.
+
+Blockchain.Update of the BToken chain then takes the new served pairs, with an isReady check that holds a block back until it stands in Blocks and has stopped flying, so the pulses never start before the block has landed in the chain, and adds for each block, once the chain IsPlaced, a Good whose Destination is the list of new peer IPs, as Tank.ShowTXsSent does. A record whose block never lands in Blocks, such as one older than the shown part of the chain, is never shown.
+
+# Pulse inbound
+In MiningView.StartFlight the branch for a Good whose Destination is a list of peer IPs awaits BoxOutboundBitcoin.Discharge for every network. It awaits instead the discharge of the outbound box of the Good's network, the same choice of box that PulsePeers makes, so that a served block's pulses never wait for the Bitcoin box.
+
+PulsePeers finds only outbound peers, through the nozzles of the outbound box. The node also serves its newest block to inbound peers, which the GUI draws in the honeycomb of CanvasInbound. When isOutward holds, PulsePeers flashes, for a peer IP without a nozzle that is an inbound connection with a honeycomb cell, the beam between that cell and the peer with FlashBeam, the same beam ReceiveFromPeer flashes when an inbound peer delivers a block part. When isOutward does not hold, PulsePeers stays as it is, because ReceiveFromPeer already flashes the inbound beam of a download.</Solution><Items><Item><Number>1</Number><Name>Take served</Name><Description>Read served blocks and launch pulses once each block landed</Description><Status>finished</Status></Item><Item><Number>2</Number><Name>Pulse inbound</Name><Description>Discharge the network's own box and flash inbound peers outward</Description><Status>finished</Status></Item></Items></Implementation></Step><Step><Number>1</Number><Name>Report serving</Name><Description>The snapshot reports which block the node serves to which peers.</Description><Committed>true</Committed><Implementation><Name>Report serving</Name><Repository>C:\Users\reto\source\repos\BTokenCore</Repository><Solution># Context
+GetPartMessage.Run in BToken\Network\Messages\GetPartMessage.cs serves the node's newest block, the one BlockchainBToken.GetBlockNewest returns, to any peer, inbound or outbound, without a block slot, in the branch where isBlockNewestServable holds. Older blocks, compact blocks and sweep segments go through the scheduler path below it, which the snapshot already shows as slotsBlocks and slotsSegments. This step records only the newest-block branch.
+
+A GetPartMessage instance belongs to one peer and remembers in HashBlockNewestServed the newest block it last served to that peer, so inventory.Hash differing from HashBlockNewestServed marks the first part of a block the peer gets from the node.
+
+Network in Token\Network\Network.cs keeps records of recent events in lists capped by AddRecord at COUNT_MAX_RECORDS, such as BlocksDelivered. NetworkBitcoin keeps TXsSent as a list of (hash, iPsPeers) and turns it into the snapshot's tXsSentBitcoin through GetSnapshotTXsSent, which RPCServer.GetSnapshotState includes.
+
+# Record served
+NetworkBToken gets a record list BlocksServed of the same shape as TXsSent, (hash, iPsPeers). Unlike TXsSent, a record grows over time, because peers ask for parts of the newest block over several seconds: when GetPartMessage.Run serves the first part of the newest block to a peer, it adds the peer's IP to the record of that block's hash, and creates the record through AddRecord when the hash has none yet. The record's IP list changes under the lock of BlocksServed, and the snapshot copies each IP list so the GUI's poll never reads a list being changed.
+
+The snapshot shape of TXsSent and BlocksServed is the same, so GetSnapshotTXsSent's body moves into a protected static helper of Network that turns a list of (hash, iPsPeers) into the list of dictionaries with "hash" and "ips", copying each IP list, and NetworkBitcoin and NetworkBToken both use it. RPCServer.GetSnapshotState adds the entry blocksServedBToken from NetworkBToken, next to tXsSentBitcoin.</Solution><Items><Item><Number>1</Number><Name>Record served</Name><Description>Record the newest block's served peers and report them in the snapshot</Description><Status>finished</Status></Item></Items></Implementation></Step></Steps></Plan>

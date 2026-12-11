@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Fix snapshot fields and wallet reorg handling</Name><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Description># Goal
+The plan makes the snapshots that the node sends to the GUI show only what really belongs to an object, and makes the GUI's wallet follow reorgs of the BToken chain.
+
+# Snapshot fields
+A snapshot lists only the actual fields of its object, so that the GUI gives no impression of dependencies or relations that don't exist.
+
+For this reason the snapshot of a block in the mined block pool no longer carries lockTimeAnchor. The field is only the node's local record of the Bitcoin height that the miner's anchor transaction targeted. It reflects the miner's intention, not a relation of the block, and no code reads it.
+
+The snapshot of a BToken header no longer carries heightParent. heightParent is no field of the header, and no code besides the GUI's display reads it from the snapshot. The node itself keeps using HeaderParent.
+
+Header.GetSnapshotState no longer carries workAccumulated, for the headers of both BToken and Bitcoin. Only the consensus algorithm needs the accumulated work, and no code reads it from the snapshot.
+
+The snapshot of a header keeps height. Height is no field of the header, but it follows from the header's chain alone and so implies no relation that doesn't exist, and the wallet needs the tip's height as the upper limit of its scan.
+
+# Fields of a mined block in the GUI
+The GUI sets a block's fields only when it creates the block and keeps them when it moves the block from the mined block pool into the BToken chain. Once lockTimeAnchor and heightParent are gone, every field in a block's snapshot is fixed by the block's hash, so a mined block that got anchored shows the same fields as any other block of the BToken chain without any refresh.
+
+# Winning anchors and HeightParent in the GUI
+The snapshot of a header carries the snapshot of its field AnchorsWinner, the winning anchors that the node's draw determined for the block. The GUI reads a Bitcoin block's winning anchors from there and never repeats the draw, and no anchor carries a winner flag, which would not be a field of the anchor.
+
+The node's snapshot does not show the anchors that lost. Statistics about the competition among miners, if they are needed, are computed by the node and provided through its API.
+
+The GUI's Block holds a HeightParent, which the GUI sets itself and shows in the block's panel. Every anchored block of the BToken chain thereby shows the height of the Bitcoin block that holds its winning anchor, without the node's snapshot carrying heightParent.
+
+As in the node, the GUI's Blockchain receives its parent Blockchain in its constructor, so that BlockchainBToken knows BlockchainBitcoin. On every poll, BlockchainBToken's Update builds one map from the BToken block hashes that the winning anchors of the Bitcoin blocks reference to the heights of these Bitcoin blocks, and sets every block's HeightParent from it. A Bitcoin reorg that re-anchors a block at another height thereby updates its HeightParent, and a block whose winning anchor disappeared loses it, without separate update logic. MainViewModel stays free of this logic, so that it does not grow.
+
+The GUI keeps polling COUNT_BLOCKS_NEWEST, six, blocks of each chain. A BToken block whose winning anchor lies in an older Bitcoin block than these six shows no HeightParent, which is accepted.
+
+# Wallet reorgs
+The wallet scans the BToken blocks from the height after its last scanned block up to the tip's height, and it stores only that height. A reorg that replaces blocks at heights the wallet already scanned is therefore never rescanned.
+
+The wallet stores the hash of every block it scans in its own database. It detects a reorg by comparing the hash of its last scanned block with the hashPrevious of the next block it scans. When they differ, it walks back through its stored hashes to the height where the reorg forked and rescans from there. The wallet gets the hashPrevious of the next block and the hashes of the chain's blocks it compares while walking back from the node.
+
+The wallet keeps the transactions it stored from blocks that a reorg removed and only clears their height. The rescan sets the height again for each transaction the new chain confirms. Received transactions are not deleted, because the wallet's own payments share these records, and their signatures are needed to resubmit a payment that the reorg dropped, which ProcessTip already does for unconfirmed own payments.</Description><Subplans><Subplan><Number>3</Number><Name>Follow Reorgs</Name><Description>Wallet rescans blocks that BToken reorgs replaced</Description><Implementation><Name>Follow Reorgs</Name><Solution># Scope
+The step makes the GUI's wallet notice that a BToken reorg replaced blocks it already scanned, rescan them from the height where the reorg forked, and unconfirm the transactions it stored from the removed blocks.
+
+# Current scan
+Wallet.ProcessTip runs on every poll in which the BToken tip's hash changed. It scans from the height after heightScannedLast, which it lowers to the tip's height when the tip lies below, up to the tip's height, requests getTXsAccount for each height, upserts the account's transactions with that height into TXsStored, and stores heightScannedLast in StateStored. It stores no block hash. getTXsAccount returns hashBlock and the account's transactions of the main chain's block at that height, or null when the node holds no such block.
+
+# Node
+RPCServer.GetTXsAccount adds hashPrevious, the header's HashPrevious, next to hashBlock.
+
+# Detecting a reorg
+The wallet keeps a new collection of its LiteDatabase with one document per scanned height, holding the hash of the block it scanned there. ProcessTip stores hashBlock for each height it scans.
+
+Before it stores a block, ProcessTip compares the block's hashPrevious with the stored hash of the height below. When they differ, it walks back from that height: as long as a hash is stored for the height and differs from hashBlock, which getTXsAccount returns for that height, it goes one height lower. The height where the hashes match, or where the node or the wallet holds no block, is the fork. The wallet deletes the stored hashes above the fork and continues the scan at the height after it, in the same run of ProcessTip.
+
+A reorg to a shorter or equally high chain shows only when the next block arrives, because only that block's hashPrevious reveals it. A height for which the node returns null gets no hash, and the comparison above it is skipped.
+
+# Unconfirming transactions
+When ProcessTip finds a fork, it sets the height of every document in TXsStored whose height lies above the fork to zero, the height an own payment has before its confirmation. It deletes none of them, because the own payments share these documents and ProcessTip resubmits an own payment by its tXUnsigned and signature while the account's nonce has not passed it. The rescan sets the height again for each transaction that the new chain confirms.</Solution><ImplementerItem>2</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Detect Reorgs</Name><Description>Wallet stores hashes and rescans from fork</Description><Committed>true</Committed><Status></Status></Item><Item><Number>2</Number><Name>Unconfirm Transactions</Name><Description>Reset heights of transactions above the fork</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>2</Number><Name>Derive HeightParent</Name><Description>Snapshot anchors and AnchorsWinner, GUI derives HeightParent</Description><Implementation><Name>Derive HeightParent</Name><Solution># Scope
+The step lets the GUI read each Bitcoin block's winning anchors from the header snapshot instead of from a winner flag of the node, and lets the GUI derive every BToken block's HeightParent from its parent blockchain. The node's snapshot shows no losing anchors.
+
+# Winning anchors in the header snapshot
+This is done by the committed item: Header.GetSnapshotState adds anchorsWinner, the list of the snapshots of the values of Header.AnchorsWinner, each carrying iDToken, hashBlockReferenced and hashBlockPreviousReferenced. The GUI's Block skips array properties when it lists a block's fields.
+
+# Winners in the GUI instead of isWinner
+The GUI's Block keeps the hashBlockReferenced of every entry of anchorsWinner as a set of the hashes its winning anchors reference. A Bitcoin block's winners are fixed by its hash, because the hash commits to the block's transactions and seeds the draw, so reading them once in the constructor suffices.
+
+Anchor keeps the hashBlockReferenced of its anchor output, from which it already derives BrushPair. Anchorer.GetSnapshotState no longer adds isWinner, and Anchorer.IsAnchorWinner, whose only caller it is, goes. heightConfirmed and isMissed stay, because the GUI places an own anchor by heightConfirmed. Anchor.Update no longer sets IsRotten. Blockchain.PlaceAnchors sets it once it knows the destination: rotten when the anchor is missed, or when it is confirmed and the Bitcoin block at HeightConfirmed does not hold its hashBlockReferenced among its winners. TX.ParseFields drops isWinner from the names it skips.
+
+# HeightParent
+The GUI's Blockchain receives its parent Blockchain in its constructor, null for Bitcoin. MainViewModel creates BlockchainBToken in its constructor instead of in a property initializer, because an initializer cannot reference BlockchainBitcoin. Block gets HeightParent, an observable nullable int.
+
+After PlaceBlocks, an Update whose Blockchain has a parent builds one map from each winning hash of the parent's Blocks to that block's Height and sets every block's HeightParent from it, or null when no winner references the block. MainViewModel updates BlockchainBitcoin before BlockchainBToken, so the parent's blocks are current. TemplateBlockDetails shows HeightParent as a row named heightParent while it is set.
+
+The GUI keeps polling COUNT_BLOCKS_NEWEST, six, blocks of each chain, so a BToken block whose winning anchor lies in an older Bitcoin block shows no HeightParent.</Solution><ImplementerItem>3</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Snapshot AnchorsWinner</Name><Description>Add anchorsWinner to every header snapshot</Description><Committed>true</Committed><Status></Status></Item><Item><Number>2</Number><Name>Derive Rotten</Name><Description>GUI marks lost anchors from anchorsWinner</Description><Committed>true</Committed><Status></Status></Item><Item><Number>3</Number><Name>Derive HeightParent</Name><Description>BlockchainBToken sets HeightParent from parent winners</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>1</Number><Name>Trim Snapshots</Name><Description>Remove lockTimeAnchor, heightParent, workAccumulated from node snapshots</Description><Implementation><Name>Trim Snapshots</Name><Solution># Scope
+The step removes three entries from the snapshots that the node sends to the GUI. No code reads any of them from a snapshot: the GUI only lists every snapshot property as a field in a block's panel, and the Testbench reads no snapshots. Each removal therefore stands on its own and breaks nothing.
+
+# lockTimeAnchor
+BlockchainBToken.GetSnapshotState adds lockTimeAnchor to the snapshot of every block in BlocksStoredAwaitingAnchor that carries the field. The lambda in its Select shrinks to the header's snapshot, ParseHeaderAwaitingAnchor(documentBlock).GetSnapshotState().
+
+The stored field and the constant NAME_FIELD_LOCK_TIME_ANCHOR stay, because StoreBlockAwaitingAnchor writes it and HandleBlockParentInserted prunes the mined blocks whose lockTimeAnchor lies beyond BITCOIN_REORG_MARGIN.
+
+# heightParent
+HeaderBToken.GetSnapshotState adds heightParent when HeaderParent is set. These two lines go; the override keeps adding hashAccounts and hashAnchors. HeaderParent itself stays, since DrawAnchorsWinner, RollBackUnanchored and the compact blocks use it.
+
+# workAccumulated
+Header.GetSnapshotState, the base of the snapshots of BToken and Bitcoin headers, drops the entry workAccumulated. WorkAccumulated itself stays for the consensus algorithm. The entry height stays, because MainViewModel passes the tip's height to Wallet.ProcessTip and Block reads it in its constructor.</Solution><ImplementerItem>3</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Drop lockTimeAnchor</Name><Description>Remove lockTimeAnchor from mined block snapshots</Description><Committed>true</Committed><Status></Status></Item><Item><Number>2</Number><Name>Drop heightParent</Name><Description>Remove heightParent from BToken header snapshots</Description><Committed>true</Committed><Status></Status></Item><Item><Number>3</Number><Name>Drop workAccumulated</Name><Description>Remove workAccumulated from all header snapshots</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan></Subplans></Plan>

@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Receive into per-message buffers</Name><Description># Goal
+
+A peer of BTokenCore no longer owns a permanent receive buffer. A buffer exists only while a message is arriving and being processed, so an idle peer holds no receive memory, and the memory of 250 inbound peers no longer grows by 1 MiB each.
+
+# Buffer per message
+
+Today every Peer allocates BufferReceive of the maximal block size, 1 MiB, and every message without a payload of its own reads into it. Instead, the receiver first reads a message's announced payload length, then rents a buffer of that length from ArrayPool&lt;byte&gt;.Shared, reads the payload into it, runs the message and returns the buffer in a finally block, since Run throws on every protocol violation. The receive loop asks the message for its current maximal payload length instead of reading a fixed field, and SocketTCP.ReceivePayloadNext is split so that the length is known before the buffer exists. Renting avoids allocating buffers above 85 KB on .NET's large object heap for every message. Returning the buffer after Run is safe, because no message keeps a reference into its payload: headers, TXs and inventories copy their bytes out, and Blockchain.ReceiveBlock copies the block.
+
+# Parts
+
+A part message's payload is bounded, before any buffer is taken, by the part header plus the byte count the node requested from that peer, which PeerBToken stores beside InventoryRequested and IndexPartRequested, and by zero while it requested no part, so an unrequested part never makes the node allocate. An item assembled from parts, a block, a batch of compact blocks or an account segment, keeps a buffer of its own that grows with the bytes actually received, doubling up to the item's claimed length, instead of being allocated at the claimed length on the first part; doubling keeps the copying linear for segments of up to 36 MB. The claimed length lives in its own field, because the checks in BlockMessageBToken.AddPartItem and SynchronizerAccounts.TryAddPartSweep compare it with the buffer's length today, and a completed item is handed on with its exact length, since new Block and SHA256.HashData use the whole array.
+
+# Peers per block
+
+The node asks every outbound peer for a block that is stuck, but at most 8 inbound peers at the same time for the same block. Today the hedging in Blockchain.FetchHeaderMissingNext hands a missing block to one more peer every 5 seconds without limit. With the cap, attackers holding the 8 inbound places of a block cannot stall it, because the outbound peers still deliver it, and the other inbound connections stay free. An inbound peer holds its place among the 8 while the block it is downloading, its HeaderItem in BlockMessageBToken, is that block, and gives the place up when it drops the item or is disposed; the awaited entry of the block keeps its inbound requesters and skips disposed peers when counting. A peer drops its item as soon as the block is no longer missing, because an outbound peer or another peer delivered it: FetchItemBlockNext checks that the block is still awaited, instead of only whether the peer can deliver it. That frees an attacker's half assembled block at once and stops honest peers from downloading a block the node already has.
+
+# No cap on own downloads
+
+The node puts no node-wide cap on its part requests in flight. Such a cap would be a resource that attackers could hold forever and so halt the node's download, and the honest case needs none, because the node requests at most one part per peer.
+
+# Bounded wait
+
+A "slotwait" announcing a wait longer than an honest node can announce is a protocol violation. The bound is computed from the constants, not hard-coded: the queue holds at most CountMaxInboundConnections plus CountMaxOutboundConnections minus the slots, which gives ((250 + 8 - 8 - 1) / 8 + 1) times 5 seconds, 160 seconds, today. Until now the requester accepted any wait and added it to its request time, so a peer announcing an endless wait was never timed out.
+
+# Bitcoin
+
+The Bitcoin network uses the same Token code and keeps working: BlockMessage gets the maximal payload length as a constructor parameter, SizeBlockMax for Bitcoin and 0 for BToken, instead of BufferReceive, and BlockMessage.Run hands the rented buffer to BlockDownload.
+
+# Memory bound
+
+With honest peers, the receive memory holds only the messages in flight and the items being assembled. An attacker can still make the node hold about 2 MiB per inbound connection it was given a block by: a trickled part of up to 1 MiB plus a half assembled item of up to 1 MiB. Once the node is synced, only the blocks missing at the moment, usually one or two, have inbound downloaders, at most 8 each, and their items are dropped as soon as the block arrives; what remains is a trickled part each of those peers may hold until the pong timeout of 1200 seconds, so some 32 MiB as long as few blocks arrive within that time. While the node itself syncs, many blocks are missing at once, each attacking connection can be given a different one, and the worst case stays about 500 MiB at 250 inbound connections; this risk is accepted.</Description><Repository></Repository><Steps><Step><Number>5</Number><Name>Bound slotwait</Name><Description>A slotwait longer than an honest queue allows is rejected.</Description><Committed>true</Committed><Implementation><Name>Bound slotwait</Name><Repository>C:\Users\reto\source\repos\BTokenCore</Repository><Solution># Bound
+
+NetworkBToken computes the longest wait an honest node can announce, SecondsWaitMax, from the same constants the scheduler uses: its queue holds at most CountMaxInboundConnections plus CountMaxOutboundConnections minus COUNT_SLOTS peers, so the longest wait is ((that count - 1) / COUNT_SLOTS + 1) times SECONDS_SLOT, 160 seconds today. The formula repeats SchedulerSlots' own wait computation, which shares it through one method instead of a second copy.
+
+# Rejection
+
+SlotWaitMessage.Run throws a ProtocolException, which disconnects the peer, when the announced wait is negative, as today, or exceeds SecondsWaitMax, so BlockMessageBToken.DelayRequest never moves a request's time beyond what an honest queue allows.</Solution><Items><Item><Number>1</Number><Name>Bound slotwait</Name><Description>Reject slotwait beyond the wait computed from connection limits.</Description><Status>finished</Status></Item></Items></Implementation></Step><Step><Number>4</Number><Name>Cap downloaders</Name><Description>At most eight inbound peers per block, delivered items dropped.</Description><Committed>true</Committed><Implementation><Name>Cap downloaders</Name><Repository>C:\Users\reto\source\repos\BTokenCore</Repository><Solution># Places among the 8
+
+The places of a block are not stored anywhere: a peer holds a place exactly while its BlockMessageBToken.HeaderItem is that block, and a disposed peer leaves Network.Peers and with it its place. So the count needs no bookkeeping that could go stale. FetchItemBlockNext of an inbound peer passes to FetchHeaderBlockMissingNext a predicate that accepts a block only if the peer can deliver it, as today, and fewer than COUNT_MAX_DOWNLOADERS_INBOUND, 8, other inbound peers have it as their HeaderItem, counted over the network's peers under LOCK_Peers. An outbound peer keeps today's predicate, so every outbound peer is asked for a stuck block.
+
+# Dropping a delivered block
+
+FetchItemBlockNext keeps a peer's MSG_BLOCK item only while the block is still missing, in addition to the peer still being able to deliver it. Missing means what Chain.GetHeadersBlockMissing already tests: the block is not yet part of the blockchain and not in BlocksQueued; a new method of the blockchain answers it for one header. Once the block has arrived from any peer, the item and its buffer are dropped, the peer gives up its place, and it neither keeps downloading the block nor keeps an attacker's half assembled block in memory.</Solution><Items><Item><Number>1</Number><Name>Cap downloaders</Name><Description>Inbound block downloads capped at eight, delivered blocks dropped.</Description><Status>finished</Status></Item></Items></Implementation></Step><Step><Number>3</Number><Name>Grow items</Name><Description>Item buffers grow with bytes received, doubling to claimed length.</Description><Committed>true</Committed><Implementation><Name>Grow items</Name><Repository>C:\Users\reto\source\repos\BTokenCore</Repository><Solution># Growing buffer
+
+An item assembled from parts no longer gets a buffer of its claimed length on the first part. BlockMessageBToken keeps, beside BufferItem, the claimed length LengthItem, and SynchronizerAccounts' SweepPartial keeps, beside Segment, LengthSegment. When a part would not fit, the buffer is replaced by one of twice its size, at least big enough for the part and at most the claimed length, and the received bytes are copied over; doubling keeps the copying linear even for segments of up to 36 MB.
+
+# Length checks
+
+The consistency checks that compare the claimed length with the buffer's length, BufferItem.Length != lengthItem in BlockMessageBToken.AddPartItem and lengthSegment == sweep.Segment.Length in SynchronizerAccounts.TryAddPartSweep, compare with the stored claimed length instead.
+
+# Completed items
+
+A completed item is handed on with its exact length: before new Block(BufferItem), the parsing of a batch of compact blocks, whose end check uses BufferItem.Length, and SHA256.HashData(sweep.Segment), the buffer is trimmed to the claimed length if it is longer, or the length is passed explicitly where the API takes one.</Solution><Items><Item><Number>1</Number><Name>Grow buffers</Name><Description>Block and segment buffers double up to claimed length.</Description><Status>finished</Status></Item></Items></Implementation></Step><Step><Number>2</Number><Name>Bound parts</Name><Description>Part payload bounded by requested bytes before allocation.</Description><Committed>true</Committed><Implementation><Name>Bound parts</Name><Repository>C:\Users\reto\source\repos\BTokenCore</Repository><Solution># Requested byte count
+
+BlockMessageBToken.TryRequestPart stores, beside InventoryRequested and IndexPartRequested in PeerBToken, the byte count it asked for, CountBytesPartRequested, which GetPartMessage.SendGetPart sends as its maximal byte count.
+
+# Bound before allocation
+
+NetworkMessage.GetLengthPayloadMax gains the peer as parameter, and Peer.StartMessageReceiver passes itself, so a message can bound its payload by the peer's state. PartMessage overrides it: while the peer has a part requested, PeerBToken.IsPartRequested, the maximal payload is LENGTH_HEADER plus CountBytesPartRequested; otherwise it is zero, so an unrequested part is rejected as too long before any buffer is rented. PartMessage.Run keeps its existing check that the part answers the request.</Solution><Items><Item><Number>1</Number><Name>Bound parts</Name><Description>Part payload limited to header plus requested bytes, else zero.</Description><Status>finished</Status></Item></Items></Implementation></Step><Step><Number>1</Number><Name>Message buffers</Name><Description>Each message reads into a rented buffer of its length.</Description><Committed>true</Committed><Implementation><Name>Message buffers</Name><Repository>C:\Users\reto\source\repos\BTokenCore</Repository><Solution># Receive loop
+
+Peer.StartMessageReceiver no longer reads into a per-peer buffer. After the command, it reads the payload's announced length, checks it against the message's maximal length, rents a buffer of that length from ArrayPool&lt;byte&gt;.Shared, reads the payload into it, sets the message's Payload, increments the DOS monitor, runs the message and, in a finally block, returns the buffer and clears Payload. The maximal length comes from a new virtual method of NetworkMessage, GetLengthPayloadMax, whose base returns LengthPayloadMax, so that a later step can bound a part message by the requested byte count. SocketTCP and ISocketCommunication split ReceivePayloadNext into ReceiveLengthPayloadNext, which reads the length and the checksum, and ReceivePayloadNext, which reads the given number of bytes into the given buffer.
+
+# Rented buffers
+
+A rented array may be longer than requested, so every message reads only LengthDataPayload bytes of its Payload, never Payload.Length; the code that takes a payload's length from the array is changed accordingly.
+
+# Peer buffer and blocks
+
+Peer.BufferReceive and its allocation go away. BlockMessage's constructor takes the maximal payload length instead of a buffer: PeerBitcoin passes SizeBlockMax, and BlockMessageBToken passes 0, since BToken blocks arrive only in parts. BlockMessage.Run hands the rented payload and its length to BlockDownload before ReceiveBlock, which copies the block, so returning the buffer afterwards is safe.
+
+# Testbench
+
+The fake and logging sockets of BTokenCore-Testbench implement the split ReceivePayloadNext.</Solution><Items><Item><Number>1</Number><Name>Rent buffers</Name><Description>Receive loop rents a buffer per message, peer buffer removed.</Description><Status>finished</Status></Item></Items></Implementation></Step></Steps></Plan>

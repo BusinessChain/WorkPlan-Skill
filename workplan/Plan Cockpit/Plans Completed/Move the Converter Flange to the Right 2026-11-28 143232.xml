@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Move the Converter Flange to the Right</Name><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Description># Flange on the right side
+The converter's open flange, through which it drops the miniature BToken candidate block, moves from the converter's bottom side to its right side.
+
+# Disk indicator removed
+The disk indicator on the converter disappears, because nobody knows how to read it.
+
+# Shorter chase loop
+The loop time of the rail lights' chase run is reduced.
+
+# Test of parallel staging
+The plan also tests the parallel staging of the Cockpit: the two changes are independent of each other, so that their items can be staged by two agents at once.</Description><Steps><Step><Number>2</Number><Name>Shorten Chase</Name><Description>Start the rail light chase run every 8 polls instead of 10.</Description><Committed>true</Committed><Implementation><Name>Shorten Chase</Name><Solution># Context
+The rail lights start a chase run whenever Blockchain.UpdateLights has counted COUNT_POLLS_CHASE polls of the node, and the node is polled every MILLISECONDS_INTERVAL_POLL_NODE, 1000 ms, in MainViewModel. A first staging of this step set COUNT_POLLS_CHASE from 10 to 8; Reto then decided in the chat on 7, which departs from the step's description and the master plan, both of which still say 8 seconds.
+
+# Chase Interval
+In BTokenGUI\Models\Blockchain.cs, the constant COUNT_POLLS_CHASE becomes 7, so that a chase run starts every 7 seconds. Nothing else changes: the chase run itself, its step of 0.05 seconds per segment and its decay of 0.3 seconds, stays as it is.</Solution><Items><Item><Number>1</Number><Name>Chase Interval</Name><Description>Set COUNT_POLLS_CHASE in Blockchain.cs to 7.</Description><Status>finished</Status></Item></Items></Implementation></Step><Step><Number>1</Number><Name>Rework Converter</Name><Description>Move the flange right and remove the disk indicator.</Description><Committed>true</Committed><Implementation><Name>Rework Converter</Name><Solution># Context
+The converter is the Panel PanelConverter in BTokenGUI\Views\MiningView.axaml, 164 wide and 140 high, around a glass sphere of radius 40 centered at 82,70. Both items change this panel, so the two agents edit the same file; Edit and Write make the agent that loses the race re-read the file and edit again. Every shape follows the projection, light and shading laws of the CLAUDE.md of BTokenGUI. The candidate blocks fly out of the converter from the center of PanelConverter, so moving the flange changes no code in MiningView.axaml.cs.
+
+# Flange Right
+The open flange is the TemplatedControl PortHatch with ThemePortBlock, 20 wide and 40 high, at Margin 72,94,0,0 with RenderTransform rotate(-90deg): unrotated, the flange face lies on its left side, and the rotation turns that face downward below the sphere's bottom at 110, with the port's body reaching up into the sphere. PortHatch moves to the sphere's right side: rotated by 180 degrees instead, so that the flange face points to the right, and placed at Margin 116.5,50,0,0, which puts the face 8 to 13 right of the sphere's right edge at 122, as it lies 8 to 13 below the bottom today, and centers the port vertically on the sphere's center at 70. Its shading follows the light law for a face that points to the right, so where the rotation would turn the gradients of ThemePortBlock against the light, PortHatch keeps the light from the upper right.
+
+# Remove Gauge
+The disk indicator is the round gauge inside PanelConverter centered at 99,85: the bezel path M90,85 A9,9 with its gradient fill, the dark face M91.5,85 A7.5,7.5, the scale arc M93.8,88 A6,6, the needle M99,85 L99,79.5 with its RotateTransform bound to AngleGaugeConverter, the hub M97.8,85 and the highlight M92.5,82 A7,7. All of them disappear. In BTokenGUI\Models\Mining\Mining.cs, the property AngleGaugeConverter, the constant SWEEP_GAUGE and the computation of rateConverter in Update disappear with it, and so do the locals fundsBitcoin and scaleBitcoin, which only that computation uses.</Solution><Items><Item><Number>1</Number><Name>Flange Right</Name><Description>Move PortHatch to the right side of the converter sphere.</Description><Status>finished</Status></Item><Item><Number>2</Number><Name>Remove Gauge</Name><Description>Remove the converter gauge and its AngleGaugeConverter computation.</Description><Status>finished</Status></Item></Items></Implementation></Step></Steps></Plan>

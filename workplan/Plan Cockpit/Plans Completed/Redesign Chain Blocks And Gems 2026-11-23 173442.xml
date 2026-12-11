@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Redesign Chain Blocks And Gems</Name><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Description># Goal
+The blocks of the Bitcoin chain and of the BToken chain in ChainView are drawn as flat, wide cuboids, in the same isometric style as the mined blocks' cubes in BlocksMined, instead of text rows. The cuboids are much bigger than the mined blocks' cubes and are connected to each other by a string, so that each chain looks like a blockchain. Being wider than high, a cuboid uses the chain panel's width and saves vertical space compared with a cube.
+
+A gem's view tells why the gem does not glow.
+
+# Cuboid size and labels
+A chain block's cuboid is big enough to hold a couple of gems side by side. The gems may be drawn smaller than now to fit.
+
+A block's height is shown on its cuboid. Its hash is not shown on the cuboid; the block's view shows it among the block's fields.
+
+# Gems inside a block
+A block's gems, the anchors of the block's Anchors, lie inside the block's cuboid, where they may overlap each other.
+
+A click on a gem activates the view of the foremost gem under the click, its Anchor TX Flyout. A click on a point of the cuboid where no gem lies opens the block's view with its details and TXs.
+
+# Reason for not glowing
+Whenever an anchor's gem does not glow, its Anchor TX Flyout shows the field ReasonForNotGlowing with the reason; while the gem glows, the field is absent. The anchor's ReasonForNotGlowing is null exactly while its gem glows, so that the glow and its reason can never disagree. The field replaces the text "This anchor missed its Bitcoin block.", which the Flyout showed when IsMissed was true.
+
+Using the anchor's lock time, the reason distinguishes three cases: the anchor is unconfirmed and missed its Bitcoin block; the anchor was confirmed in a Bitcoin block later than the one following its lock time, where it is not eligible; the anchor was confirmed in the Bitcoin block following its lock time but lost the draw against another anchor.</Description><Subplans><Subplan><Number>2</Number><Name>Draw Cubes</Name><Description>Draw chain blocks as cubes holding gems</Description><Implementation><Name>Draw Cubes</Name><Solution># Mechanism today
+In TemplateBlockchain of ChainView.axaml, the Blocks ItemsControl draws each block as an Expander whose header shows Height, HashShort and the block's Anchors as gems in a horizontal StackPanel, and whose content shows TemplateBlockDetails; its Expanding event calls LoadTXsExpander. TemplateBlockMined draws a mined block as a 28 by 28 isometric cube of three Paths, a hexagon filled with BrushPair and the left and right faces darkened with #40000000 and #80000000, inside a Button whose Flyout calls LoadTXsFlyout and shows TemplateBlockDetails.
+
+ChainView.StartFlight finds a flight's destination as the item container whose DataContext is the flying good, and FindPlace finds its origin as the ItemsControl whose ItemsSource is the good's Origin. Both keep working when a block's container and its gems' ItemsControl move into the cube, so the flights of mined blocks and of anchors need no change. The gems keep their size: three of them fit into the cube below.
+
+# Cube
+The Expander is replaced by a Panel of 112 by 112, which keeps Classes.flying bound to IsFlying. The Panel holds a Button with Padding 0, transparent Background and no border, whose content is the cube of TemplateBlockMined at four times its size: the hexagon M56,8 L104,32 L104,80 L56,104 L8,80 L8,32 Z filled with BrushPair, the left face M8,32 L56,56 L56,104 L8,80 Z with #40000000 and the right face M56,56 L104,32 L104,80 L56,104 Z with #80000000, all three with the stroke #40FFFFFF of thickness 1 and round joins.
+
+The Button's Flyout has Opening LoadTXsFlyout and shows, like the mined block's Flyout, a ScrollViewer with MaxHeight 600 holding a StackPanel with Spacing 12 and MaxWidth 420, with the bold title "Block" and TemplateBlockDetails, whose fields include the hash.
+
+# Height
+On the top face, centered on the point 56,32, a TextBlock shows Height in white, bold, with a black DropShadowEffect so that it stays readable on any BrushPair. It has IsHitTestVisible false, so that a click on it opens the block's view.
+
+# Gems
+After the Button, so that they lie in front of it, the Panel holds the ItemsControl of the block's Anchors with TemplateAnchor, horizontally centered and placed on the front faces with its top at 60. Its ItemsPanel is a horizontal StackPanel, and its ItemContainerTheme gives every container the Margin -8,0, so that neighbouring gems overlap and the later gem lies in front.
+
+Because the ItemsControl has no Background, only the gems' Buttons catch clicks: a click on overlapping gems opens the Flyout of the foremost gem, and a click on the cube where no gem lies reaches the cube's Button and opens the block's view.
+
+# Removals
+Block loses HashShort, which no view uses anymore. ChainView loses LoadTXsExpander and its using of Avalonia.Interactivity, which only CancelRoutedEventArgs needed.
+
+# String
+The Blocks ItemsControl gets a vertical StackPanel with Spacing 16 as ItemsPanel and is horizontally centered. It moves into a Panel that first holds the string, a Border of width 2 with the Background SystemControlHighlightAccentBrush like the connectors between the chains and the miner, horizontally centered with the Margin 0,56, so that it runs from the first cube's center to the last cube's center. The cubes lie in front of the string and hide it, so it shows only in the gaps between consecutive cubes.</Solution><ImplementerItem>2</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Block Cubes</Name><Description>Chain blocks drawn as cubes with gems</Description><Committed>true</Committed><Status></Status></Item><Item><Number>2</Number><Name>Cube String</Name><Description>String links the cubes of each chain</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>1</Number><Name>Explain Dimming</Name><Description>Show why a gem does not glow</Description><Implementation><Name>Explain Dimming</Name><Solution># Mechanism today
+Blockchain.PlaceAnchors sets an anchor's IsGlowing to true unless the anchor's IsMissed is true or the anchor is confirmed in a Bitcoin block of Blocks whose HashesAnchorWinner lacks the anchor's HashBlockReferenced. The Anchor TX Flyout in TemplateAnchor of ChainView.axaml shows the text "This anchor missed its Bitcoin block." while IsMissed is true.
+
+The core node counts an anchor only in the Bitcoin block at height lockTime + 1: ParserToken.EnumerateAnchorsEligible in BTokenCore keeps only TXs whose LockTime equals the block's height minus one. The anchor's snapshot from the anchorer already carries "lockTime" next to "isMissed" and "heightConfirmed".
+
+# Anchor
+Anchor reads "lockTime" in its constructor into a property LockTime. The observable property IsGlowing is replaced by the observable string property ReasonForNotGlowing, which is null while the gem glows, so that the glow and its reason can never disagree. IsMissed loses its ObservableProperty attribute, since no view binds it anymore.
+
+# Reasons
+Blockchain.PlaceAnchors sets ReasonForNotGlowing where it now sets IsGlowing. With heightEligible as the anchor's LockTime + 1, it sets:
+when IsMissed is true: "The anchor was not mined in Bitcoin block &lt;heightEligible&gt;, the only block in which it can win."
+when the anchor is confirmed in a block of Blocks at a height other than heightEligible: "The anchor was mined in Bitcoin block &lt;HeightConfirmed&gt;, but it can win only in Bitcoin block &lt;heightEligible&gt;."
+when it is confirmed at heightEligible and that block's HashesAnchorWinner lacks its HashBlockReferenced: "Another anchor won the draw in Bitcoin block &lt;HeightConfirmed&gt;."
+otherwise null.
+
+# View
+In TemplateAnchor, the glowing class binds ReasonForNotGlowing with the converter ObjectConverters.IsNull. The text "This anchor missed its Bitcoin block." is replaced by a SelectableTextBlock that shows ReasonForNotGlowing, keeps the critical foreground and wrapping, and is visible via ObjectConverters.IsNotNull.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Add ReasonForNotGlowing</Name><Description>Anchor reason replaces IsGlowing and missed text</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan></Subplans></Plan>

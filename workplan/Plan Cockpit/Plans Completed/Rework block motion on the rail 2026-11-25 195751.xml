@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Rework block motion on the rail</Name><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Description># Goal
+
+The blocks on the rail of the GUI move by a simple physical rule instead of the current pressure model in PanelBlocks. A new block slides onto the rail at the tip. As time passes, every block moves to the left with a speed equal to the distance of its center from the rail's stopper multiplied by a constant V0, so the speed falls as the block approaches the stopper.
+
+A block's age counts from its header timestamp, clamped at zero, so that a timestamp ahead of the local clock does not place the block right of the rail's tip.
+
+# Rail
+
+The rail is elongated by one block width, 56 pixels, to the right. A new tip starts with its right face at the rail's new end, so its center starts half a block width left of that end.
+
+# Mechanical constraint
+
+Blocks never overlap, as a mechanical constraint. The formula gives every block a position; coming from the right on the rail, a block whose formula position would overlap the block on its left pushes that block further left, but only as far as the pushed block's own constraints allow, that is its own left neighbor and finally the stopper. Where the pushed block cannot give way, the pushing block is held back and stands right of it. A new tip thus pushes the blocks on its left to get onto the rail. When a new tip arrives and the oldest block leaves, its room becomes free for the other blocks.
+
+# Slide-in of a new tip
+
+When a new tip arrives, SlideBlocks in MiningView glides the blocks already on the rail from their current places to their new positions. It computes their start offsets right when the new tip's container is prepared, before that container is measured, so the new tip still counts as zero pixels wide. Because GetWidthFull, and with it the formula's start distance, depends on the tip's width, every computed position is then wrong, and the old blocks snap by up to about one block width before they glide. SlideBlocks therefore measures the new tip's container first, so that every position is computed with its real width.
+
+# Stopper
+
+The stopper is an invisible point on the rail, 20 pixels right of the left edge of the blocks' ItemsControl, where that ItemsControl clips the oldest block. It is the reference point for the distance in the formula and the limit of the mechanical constraint. ReaderTime no longer draws the metallic end-of-rail plate there, because users would read it as the end of the blockchain.
+
+# Choice of V0
+
+Because the speed depends on the distance of the block's center, the center never reaches the stopper, but the left face does, in a finite time that depends only on V0 and the starting distance at the tip. V0 is chosen so that blocks reach the stopper roughly once a day.
+
+Pushing, not a single block's own travel, decides how often that happens: the three blocks on the rail, COUNT_BLOCKS_NEWEST in MainViewModel, never overlap, so once the tip's formula position comes close enough to the stopper, the tip pushes the packed blocks onto it. V0 is therefore calibrated on the tip age at which three packed blocks touch the stopper. Bitcoin makes about 144 blocks a day, and a block interval exceeds ten minutes times ln 144, about 50 minutes, once in about 144 intervals, so the packed blocks touch the stopper at a tip age of 50 minutes. With the elongated rail, the tip's center starts 360 pixels from the stopper and the packed blocks touch it at 140 pixels, which gives V0 of about 3.1e-4 per second, and a single block's left face reaches the stopper after a travel time of about two and a quarter hours.
+
+The BToken rail uses the same PanelBlocks and the same V0. BToken blocks can come less often than Bitcoin blocks, so its blocks may reach the stopper more often than once a day, which is accepted.
+
+# Minute ticks
+
+ReaderTime no longer computes its minute ticks from the pressure model, which this plan removes. A minute tick marks where the right face of a block of that age stands by the formula alone, without the mechanical constraint. The gap between two neighboring ticks is a fixed fraction of the remaining distance of the block's center to the stopper, so every gap is the same factor smaller than the one on its right.
+
+Every block shows a small cursor at its right face that points at the scale, so that the block's age can be read off the ticks.</Description><Subplans><Subplan><Number>3</Number><Name>Add cursor</Name><Description>Show age cursor at block right face</Description><Implementation><Name>Add cursor</Name><Solution># Geometry
+
+A block on the rail is the DataTemplate of the blocks' ItemsControl in MiningView.axaml, a Panel of Width 56 and Height 98 that holds the cube drawn by ThemeCube. The cube's front face spans x 19 to 55 and y 1 to 79, so the block's right face lies at its right edge, x 56, which is the point that GetPositions in PanelBlocks places and that a minute tick of GetTicks marks.
+
+ReaderTime and the blocks share the same vertical frame: ReaderTime has the bottom margin 58, and PanelBlocks has the top margin 36 that cancels the ItemsControl's top margin of minus 36 and the same bottom margin 58. ReaderTime draws the rail and the ticks at half its height, which is y 49 of the block.
+
+ReaderTime lies below the ItemsControl, so a block covers the ticks behind it, and only the ticks between blocks and right of the tip stay visible.
+
+# Cursor
+
+The block's DataTemplate gets, as its last child so that it lies on top of the cube, a small Path that is not hit-test visible: a triangle pointing right with its tip at the block's right face on the rail's center line, x 56 and y 49, for example the points 56,49 then 50,45 then 50,53. It is filled with the tick color F2F4F7 of PenTick in ReaderTime, so that it reads as part of the scale and its tip meets the tick of the block's age. The cursor lies inside the block's bounds, so the ItemsControl does not clip it.
+
+Only the rail's block template gets the cursor; TemplateBlockMined, which shows mined blocks on the shelf, stays unchanged.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Block cursor</Name><Description>Draw triangle cursor at block right face</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>2</Number><Name>Fix slide-in</Name><Description>Measure new tip before computing slide offsets</Description><Implementation><Name>Fix slide-in</Name><Solution># Cause
+
+ExtendTip in MiningView handles the ContainerPrepared event of the blocks' ItemsControl and calls SlideBlocks right away. SlideBlocks computes offsetsStart for every sliding container as its Bounds.X minus PanelBlocks.GetPosition of that container. At that moment the new tip's container has not been measured yet, so its DesiredSize.Width is zero. GetPositions in PanelBlocks depends on the tip's width through GetWidthFull, which sets the formula's start distance in GetPositionCenter, and through pushing. With a zero-width tip the computed positions are wrong, and when the next layout pass measures the tip, the old blocks snap by up to about one block width before they glide.
+
+# Change
+
+SlideBlocks measures containerNew with Size.Infinity before it computes offsetsStart, the same constraint MeasureOverride of PanelBlocks uses for its children, so that GetPosition computes every position with the tip's real width. This holds for both cases of SlideBlocks, the tip sliding in and the tip arriving as a flying block, because GetPositions depends on the tip's width in both.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Measure tip</Name><Description>Measure new tip container in SlideBlocks first</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>1</Number><Name>Replace motion</Name><Description>Drive blocks and ticks by distance formula</Description><Implementation><Name>Replace motion</Name><Solution># Scope
+
+This step replaces the pressure model in PanelBlocks by the distance formula with the mechanical constraint, elongates the rail, computes the minute ticks from the formula and stops drawing the stopper. The cursor on each block belongs to a later step.
+
+# Pressure model removed
+
+PanelBlocks loses GetDisplacementTip, GetWidthGap and the constants SECONDS_COMPRESSION and FRICTION_RAIL. GetTimestamps stays as the source of the header timestamps. SPACING_BLOCKS stays for GetDistanceSlot, which SlideBlocks in MiningView uses as the slide-in offset of a new tip, and for the rail length below. The timer TimerCompression keeps invalidating the arrangement every 250 milliseconds, since positions now change continuously with time.
+
+# Rail length
+
+GetWidthFull returns the old width, the sum of the block widths plus SPACING_BLOCKS between neighbors, plus the width of the tip block, so the rail grows by one block width to the right. MeasureOverride returns it as the panel width, so the column ColumnBlocks and with it the rail and the tank under the tip move along. The tip's formula position has its right face at GetWidthFull.
+
+# Stopper position
+
+The stopper lies 20 pixels right of the left edge of the blocks' ItemsControl. PanelBlocks computes it from its own Margin, whose left value of 112 is the distance from that ItemsControl's left edge, as minus Margin.Left plus a constant OFFSET_STOPPER of 20. In panel coordinates this is minus 92.
+
+# Formula
+
+A block's age is the current time minus its header timestamp, clamped at zero. Its center distance to the stopper is the start distance times e to the power of minus V0 times the age. The start distance is the distance of the tip's center at the start, GetWidthFull minus half the block width minus the stopper position, 360 pixels with three blocks. The constant V0 is 3.15e-4 per second, from ln(360/140) divided by 50 minutes, where 140 pixels is the tip's center distance when three packed blocks touch the stopper.
+
+# Mechanical constraint
+
+PanelBlocks computes the left faces of all blocks in one method, ordered from the oldest block at index 0 to the tip. A first pass from the tip to the oldest block applies pushing: each block takes the smaller of its formula left face and the left face of its right neighbor minus its own width. A second pass from the oldest block to the tip applies the stopper and holding back: the oldest block takes the larger of its value and the stopper, and every following block the larger of its value and the right face of its left neighbor. Blocks touch without spacing. ArrangeOverride calls this method once and arranges every child at its left face plus OffsetProperty. GetPosition, which SlideBlocks uses, returns the entry of the given child from the same method.
+
+# Minute ticks
+
+GetTicks computes the position of minute m as the right face of a tip-sized block of age m minutes by the formula alone, the stopper position plus the start distance times e to the power of minus V0 times 60 m, plus half the block width. The existing thinning logic with steps of one and ten minutes, DISTANCE_MIN_TICKS and MINUTES_READER stays. Minute zero lies at GetWidthFull, where ReaderTime's rail fill ends.
+
+# Stopper drawing removed
+
+ReaderTime no longer draws the metallic stopper plate: the constants HEIGHT_STOPPER, WIDTH_STOPPER and OFFSET_STOPPER, PenStopper, BrushStopper, the computation of positionStopper and the DrawRectangle call go away, and so does the using of Avalonia.VisualTree if nothing else needs it.</Solution><ImplementerItem>2</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Formula motion</Name><Description>Replace pressure model by formula and pushing</Description><Committed>true</Committed><Status></Status></Item><Item><Number>2</Number><Name>Hide stopper</Name><Description>Remove stopper drawing from ReaderTime</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan></Subplans></Plan>

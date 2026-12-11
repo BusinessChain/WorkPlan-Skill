@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Move own transactions out of Blockchain</Name><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Description># Problem
+
+Blockchain and its subclasses BlockchainBitcoin and BlockchainBToken do more than choose, store and sync the chain: through TXsOwnedStored they track the node's own transactions with their confirming in MarkTXsOwnedConfirmed and reopening in ReopenTXsOwned, BlockchainBitcoin tracks its own outputs in OutputsOwnedStored, and both subclasses fund and build anchors in TryCreateTXAnchor with its helpers FindAnchorReplaced, GetFeeAnchor, GetLengthAnchor, AddOutputsChange, GetCostAnchor and CountAnchorsMissed. This is about 360 lines, a quarter of the three classes and two thirds of BlockchainBitcoin, and it hides the chain logic from a reader.
+
+# Responsibilities
+
+Wallet keeps only the keys and the signing, as today, and does not take over the owned transactions.
+
+The own transactions belong to two offices outside Blockchain. The anchors and the Bitcoin outputs that fund them belong to the Miner: it decides when to anchor, and it funds, builds, stores, replaces and counts its anchors, and keeps the outputs it spends. The operator's own payments belong to the WalletGUI, which a separate plan builds: it creates them, sends them through RPCServer to the node, stores them, and runs its own worker that resends its unconfirmed payments, for example after a restart of the node. This plan only routes the payments through the send method of NetworkBToken and drops LoadTXsOwnedUnconfirmed of BlockchainBToken, so until the WalletGUI exists a payment is no longer resent after a restart of the node.
+
+Blockchain then no longer tracks own transactions at all: TXsOwnedStored, InsertTXOwned, ParseTXOwned, MarkTXsOwnedConfirmed, ReopenTXsOwned and IsTXOwnedConfirmed leave Blockchain, OutputsOwnedStored leaves BlockchainBitcoin, TryCreateTXAnchor with its helpers moves from BlockchainBitcoin into the Miner, and TryCreateTXAnchor of BlockchainBToken goes without replacement.
+
+The Miner anchors only on a Bitcoin parent, because Node builds no chain whose parent is BlockchainBToken. BToken will later be the parent of child chains; the plan that builds them decides how the Miner funds an anchor from BToken accounts.
+
+# Miner outside Blockchain
+
+The Miner is no longer nested in BlockchainBToken but a class of its own, which Node builds with the child chain, the parent chain, the Network of the parent chain and the LiteDatabase of the parent chain. StartMining and StopMining of BlockchainBToken, which only forward to the Miner, go, and Node calls the Miner directly.
+
+The Miner uses the child chain only through purpose-built methods instead of its internal objects. BlockchainBToken gets one method that builds the next block, the part of MineBlock that today checks that the accounts are at the tip, takes the TXs from the TX pool, adds the coinbase with the block reward, the fees and the rent swept by Accounts, and computes the header with the accounts hash. The Miner reads the height and the previous hash of the child tip from that block, so ChainRoot, TXPool, Accounts, Synchronizer and GetBlockReward stay private.
+
+Besides that method, the Miner uses only StoreBlockAwaitingAnchor and IDToken of BlockchainBToken. StoreBlockAwaitingAnchor becomes internal, because BlocksStoredAwaitingAnchor also holds the blocks that RollBackBlock rolls back and so belongs to BlockchainBToken, and the Miner hands its mined block to it.
+
+# Tip changes reaching the Miner
+
+The Miner needs to learn of tip changes, while the chains need nothing from the Miner. So BlockchainBToken no longer calls ScheduleReanchor in HandleTipUpdated and HandleParentTip in HandleBlockParentInserted; instead the Miner subscribes to OnBlockInserted of the parent chain for HandleParentTip, which runs only when the inserted parent block is the parent tip, and to OnBlockInserted and OnBlockRolledBack of the child chain for ScheduleReanchor. The subscription to OnBlockRolledBack covers a child tip change that consists only of a rollback, through RemoveHeaderPlaceholder or RejectBlock, which inserts no block. No new event is needed for this.
+
+ScheduleReanchor compares the hash of the new child tip with HashTipRound, and because ChainRoot stays private, it takes that hash from the event: the hash of the block passed with OnBlockInserted, or the hash of the previous header of the block passed with OnBlockRolledBack.
+
+HandleParentTip must run after HandleBlockParentInserted has inserted the winning BToken block, so the Miner subscribes to the parent chain after BlockchainBToken. This holds because Announce calls the listeners in the order they subscribed and Node builds the Miner after both chains.
+
+# Parent blocks reaching the Miner
+
+The Miner's outputs and the confirmation of its anchors must change in the same database transaction as the parent block, so that a crash cannot leave them out of step with the stored chain; the compact blocks that AnnounceBlocksLoaded replays at startup hold no full TXs, so the Miner could not rebuild its outputs from them. At a rollback the Miner undoes its outputs by height, as RollBackBlock of BlockchainBitcoin does today.
+
+Blockchain therefore gets two new events, announced inside the database transactions of InsertBlocksQueued and RollBack, at the place where MarkTXsOwnedConfirmed and ReopenTXsOwned run today. The Miner subscribes to them on its parent chain, so the parent chain keeps not knowing the Miner. OnBlockInserted and OnBlockRolledBack cannot move into these transactions instead, because their subscriber HandleBlockParentInserted inserts child blocks with database transactions of their own.
+
+Unlike Announce, which catches and logs every listener exception, the two new events let exceptions through, as the direct calls of MarkTXsOwnedConfirmed and ReopenTXsOwned do today, so that a failure in the Miner's handler rolls back the database transaction instead of committing the parent block with the Miner's outputs out of step.
+
+A LiteDB transaction covers only one database file, and Node opens a separate file per chain. So the Miner keeps its collections in the LiteDatabase of the parent chain. Node creates that database in OpenDatabase and registers its disposal at process exit; today it passes it straight into the parent chain's constructor without keeping a reference. The constructor of Node now holds it in a local variable and passes it to both the parent chain and the Miner. LiteDatabase of Blockchain stays protected.
+
+# Own TXs reaching the network
+
+Today each Peer pulls the node's own transactions through GetHashesTXOwnedUnconfirmed, announces them and serves the peers' getdata through GetTX; this pull goes with TXsOwnedStored. Instead, the own TXs of the node take one path: each Network gets one send method that takes a raw TX, sends it to the peers connected at that moment and keeps no store of its own. The Miner calls the send method of the Network of its parent chain directly with the raw TX of the anchor it built and signed, and Node.SubmitTXBToken forwards the raw payments that arrive through RPCServer to the send method of NetworkBToken, without a further wrapper in Node; SubmitTX of BlockchainBToken goes.
+
+Like every method of Blockchain, the send method takes no lock and expects its caller to hold the blockchain semaphore that both chains share, because SemaphoreSlim is not reentrant: Node.SubmitTXBToken calls it through RunLocked as it calls SubmitTX today, and the Miner calls it from its timer callback, which already holds the semaphore. A rejection reaches Node.SubmitTXBToken as a ProtocolException, as AddTX and the parser already throw it, and RPCServer returns it to the GUI as the error of submitTXBToken. The Miner stores an anchor only after the send method returned.
+
+The send method of NetworkBitcoin sends the raw anchor to its connected peers as an unsolicited tx message, because an inv would make the peers ask by getdata for a TX that the node can no longer serve.
+
+The send method of NetworkBToken parses the raw TX with the parser of BlockchainBToken and verifySignatures true, as SubmitTX does today, so a payment arriving through RPCServer is verified before it enters the TX pool. It then adds the TX to the TX pool through AddTX of BlockchainBToken, which lets this node's own BToken Miner include it in a block, and calls QueueTXForRelay, which today runs only for TXs received from a peer. If the TX pool already holds the TX, which the send method sees by its hash in TXsByHash of the TX pool, as GetTX and GetHashesTXNotInPool of BlockchainBToken already check, it skips AddTX and only calls QueueTXForRelay. Otherwise AddTX would reject a TX sent again, through Account.SpendTX, before QueueTXForRelay runs, and a payment whose first send reached no peer would never be relayed while the node runs.
+
+A peer of the Bitcoin network that connects later learns an anchor already sent from the other Bitcoin nodes. In the BToken network no node announces its TX pool to a newly connected peer, so a TX spreads only among the peers connected when it is relayed; the worker of the WalletGUI, built by its own plan, covers this by sending its unconfirmed payments again, and a payment sent while no peer is connected waits until that worker sends it again. The Miner sends an anchor again only when it misses a parent block, through the replacement of missed anchors it already does. Before it builds an anchor, the Miner checks that a peer of the Network of its parent chain is connected, and skips the anchor if none is; otherwise the anchor would reach no peer, count as missed at the next parent block and raise the anchor fee without reason.
+
+# Snapshots
+
+GetBalanceWallet leaves Blockchain and BlockchainBitcoin, and GetSnapshotState of Blockchain no longer reports "balance". The Bitcoin balance, the sum of the free Bitcoin outputs, becomes the Miner's funds and is reported in the Miner's snapshot. The BToken balance of the operator's keys belongs to the WalletGUI; until its plan, BlockchainBToken keeps GetBalanceWallet as a private method and reports it as "balanceWallet" in its snapshot.
+
+"isAccountsAtTip" is a state of BlockchainBToken, so its snapshot reports it instead of Miner.GetSnapshotState, which today reads it through Synchronizer.IsAccountsAtTip only because MineBlock skips its rounds while the accounts are not at the tip.
+
+The GUI changes its structure accordingly: the Bitcoin balance appears with the Miner, BalanceWallet in BTokenGUI/Models/Blockchain.cs shows the BToken balance from "balanceWallet" until the WalletGUI takes it over, and the GUI's Miner model reads "isAccountsAtTip" from the snapshot of BlockchainBToken.</Description><Subplans><Subplan><Number>4</Number><Name>Move anchors</Name><Description>Miner funds, builds, stores and counts anchors</Description><Implementation><Name>Move anchors</Name><Solution># Scope
+
+This step moves the anchors and the Bitcoin outputs that fund them from BlockchainBitcoin into the Miner, and with them the last user of TXsOwnedStored, so that Blockchain no longer tracks own TXs at all. The WalletGUI with the resending of payments and the BToken balance stays for its own step.
+
+The Miner anchors only on a Bitcoin parent. Node builds no chain whose parent is BlockchainBToken, so anchoring on a BToken parent, TryCreateTXAnchor of BlockchainBToken with LoadAnchorsMissed, CountAnchorsMissed and GetCostAnchor, goes without replacement instead of moving into the Miner. This deviates from the master plan, whose section on own TXs reaching the network still names an anchor for a BToken parent.
+
+# Item Report funds
+
+GetBalanceWallet leaves Blockchain, and the "wallet" entry of GetSnapshotState of Blockchain reports only "addressReceiving". BlockchainBitcoin turns its GetBalanceWallet into internal long GetFunds() with the same body, and the snapshot of the Miner reports it as "funds". BlockchainBToken keeps its GetBalanceWallet as a private method and reports it as "balanceWallet" in its snapshot until the WalletGUI takes the BToken balance over.
+
+In the GUI, the Miner model in BTokenGUI/Models/Miner.cs gets the property Funds from "funds", shown in the Miner section of BTokenGUI/Views/ChainView.axaml as "Funds: {0}". Update of BTokenGUI/Models/Blockchain.cs reads BalanceWallet from "balanceWallet" when the snapshot holds it, so the Bitcoin chain shows no wallet balance.
+
+# Item Drop BToken anchors
+
+TryCreateTXAnchor, CountAnchorsMissed and GetCostAnchor leave Blockchain as abstract members; BlockchainBitcoin keeps them as internal methods without override. BlockchainBToken loses TryCreateTXAnchor, LoadAnchorsMissed, CountAnchorsMissed, GetCostAnchor and SubmitTX, its last user. The Miner types its fields as BlockchainBitcoin BlockchainParent and NetworkBitcoin NetworkParent, its constructor takes these types, and GetSnapshotState drops its cast to BlockchainBitcoin.
+
+# Item Remove pull
+
+Payments and anchors reach the peers through SendTX since the previous step, so the pull of own TXs goes. Peer.RelayTXs loses its body and HashesTXOwnedAnnounced and returns Task.CompletedTask, PeerBToken.RelayTXs no longer awaits base.RelayTXs, and GetHashesTXOwnedUnconfirmed leaves Blockchain and BlockchainBitcoin. GetTX of Blockchain returns null instead of an unconfirmed own TX, and GetTX of BlockchainBToken returns null when TXPool.TXsByHash does not hold the hash.
+
+# Item Move anchors
+
+The Miner keeps its collections in the LiteDatabase of the parent chain. The constructor of Node holds the database of BlockchainBitcoin from OpenDatabase in a local variable and passes it to BlockchainBitcoin and to the Miner as a fourth parameter. The Miner opens OutputsOwnedStored on the collection "outputsOwned", the name BlockchainBitcoin uses today, so the stored outputs survive the update, and AnchorsStored on a new collection "anchors" with the fields of today's own TX documents: _id, tXRaw, fee, heightConfirmed and timeSent. Unconfirmed anchors in the old collection "tXsOwned" are no longer tracked after the update.
+
+Into the Miner move from BlockchainBitcoin the constants LENGTH_P2PKH_INPUT, LENGTH_P2PKH_OUTPUT, LENGTH_TX_OVERHEAD, LENGTH_OUTPUT_OVERHEAD, LENGTH_ANCHOR, FEE_PER_BYTE_INCREMENTAL_RELAY, FEE_SURCHARGE_REPLACEMENT_ANCHOR, VALUE_DUST_P2PKH and COUNT_INPUTS_MAX, and the methods TryCreateTXAnchor, FindAnchorReplaced, GetLengthAnchor, GetFeeAnchor, AddOutputsChange, GetCostAnchor, CountAnchorsMissed, LoadAnchorsUnconfirmed and GetFunds. They read the Bitcoin tip height through BlockchainParent.GetHeight(), use BlockchainParent.Wallet for IsKeyOwned, Hash160KeyPublicReceiving and the signing, and parse a stored anchor with BlockchainParent.Parser and verifySignatures false, as ParseTXOwned does today. TryCreateTXAnchor takes the budget from the field Budget and drops the out parameter: after building and signing the anchor it calls NetworkParent.SendTX and only then deletes the replaced anchor and inserts the new one into AnchorsStored. TryAnchorBlock calls it directly.
+
+The constructor of the Miner subscribes to OnBlockInsertedInTransaction of the parent chain with the output part of InsertBlock of BlockchainBitcoin: it marks the spent outputs, inserts the outputs of the wallet keys, then sets heightConfirmed of every unconfirmed anchor whose input spends an output at this height, the check of IsTXOwnedConfirmed of BlockchainBitcoin, and finally prunes spent outputs and confirmed anchors below the height minus BITCOIN_REORG_MARGIN. It subscribes to OnBlockRolledBackInTransaction with RollBackBlock of BlockchainBitcoin by block.Header.Height, followed by the reopening of anchors confirmed at or above that height, as ReopenTXsOwned does. No ProtocolException leaves these handlers, so InsertBlocksQueued never rejects a valid Bitcoin block because of the Miner.
+
+BlockchainBitcoin then holds no own TXs or outputs: OutputsOwnedStored, NAME_COLLECTION_OUTPUTS_OWNED, its InsertBlock and RollBackBlock bodies and IsTXOwnedConfirmed go. InsertBlock of Blockchain changes from abstract to virtual with an empty body, as RollBackBlock already is, and BlockchainBitcoin overrides neither.
+
+Blockchain loses TXsOwnedStored with InsertTXOwned, ParseTXOwned, IsTXOwnedSentUntil, MarkTXsOwnedConfirmed, ReopenTXsOwned and IsTXOwnedConfirmed and the constants NAME_FIELD_HEIGHT_CONFIRMED, NAME_FIELD_TX_RAW, NAME_FIELD_FEE and NAME_FIELD_TIME_SENT, which move into the Miner. BlockchainBToken loses IsTXOwnedConfirmed, the pruning of TXsOwnedStored in InsertBlock and LoadTXsOwnedUnconfirmed with its call in SynchronizerAccounts.</Solution><ImplementerItem>4</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Report funds</Name><Description>Miner snapshot reports Bitcoin funds</Description><Committed>true</Committed><Status></Status></Item><Item><Number>2</Number><Name>Drop BToken anchors</Name><Description>Miner anchors only on Bitcoin parent</Description><Committed>true</Committed><Status></Status></Item><Item><Number>3</Number><Name>Remove pull</Name><Description>Peers stop pulling own TXs</Description><Committed>true</Committed><Status></Status></Item><Item><Number>4</Number><Name>Move anchors</Name><Description>Miner owns anchors and outputs, TXsOwnedStored goes</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>3</Number><Name>Add SendTX</Name><Description>Each Network sends raw TXs to peers</Description><Implementation><Name>Add SendTX</Name><Solution># Scope
+
+This step gives each Network the send method SendTX, which takes a raw TX, sends it to the peers connected at that moment and keeps no store. The payments arriving through RPCServer and the anchors of the Miner take this path. The pull of own TXs through GetHashesTXOwnedUnconfirmed in Peer.RelayTXs stays until TXsOwnedStored leaves Blockchain; until then it announces the stored anchors a second time, which peers that already hold them ignore.
+
+Payments no longer enter TXsOwnedStored, so LoadTXsOwnedUnconfirmed no longer puts them back into the TX pool after a restart of the node, and Peer.RelayTXs no longer announces them to peers that connect later. The worker of the WalletGUI takes this over in its own step.
+
+# Item Route payments
+
+NetworkBToken gets internal void SendTX(byte[] tXRaw). It parses the raw TX with BlockchainBToken.Parser.ParseTX and verifySignatures true, as SubmitTX does today. If the TX pool does not hold the TX yet, it calls BlockchainBToken.AddTX; then it calls QueueTXForRelay in both cases, so a TX sent again is relayed again instead of being rejected by Account.SpendTX. Like every method of Blockchain, SendTX takes no lock and expects its caller to hold the blockchain semaphore.
+
+BlockchainBToken gets internal bool IsTXInPool(byte[] hash), which checks TXPool.TXsByHash, and GetHashesTXNotInPool uses it instead of its own check.
+
+Node.SubmitTXBToken calls NetworkBToken.SendTX through BlockchainBToken.RunLocked instead of BlockchainBToken.SubmitTX. A ProtocolException of the parser or of AddTX reaches RPCServer as the error of submitTXBToken, as today.
+
+SubmitTX of BlockchainBToken then serves only TryCreateTXAnchor of BlockchainBToken and becomes private; it goes with TryCreateTXAnchor when the anchors move into the Miner.
+
+# Item Send anchors
+
+Network declares internal abstract void SendTX(byte[] tXRaw), which the SendTX of NetworkBToken overrides, and gets internal bool IsPeerConnected(), which reports under LOCK_Peers whether Peers holds a peer.
+
+NetworkBitcoin overrides SendTX by sending the raw TX under LOCK_Peers to each peer in Peers as an unsolicited message with TXMessage.Command, without awaiting the send, as HandleBlockInserted sends headers. An inv would make the peers ask by getdata for the TX.
+
+TryCreateTXAnchor of Blockchain gets the parameter out byte[] tXRaw, which BlockchainBitcoin and BlockchainBToken set to the TXRaw of the anchor they built.
+
+The constructor of the Miner takes the Network of the parent chain as a third parameter and keeps it in a field NetworkParent; Node passes NetworkBitcoin. TryAnchorBlock calls NetworkParent.SendTX with tXRaw after TryCreateTXAnchor succeeded. For a BToken parent, the TX pool already holds the anchor through SubmitTX, so SendTX only queues it for relay. The Miner calls SendTX from its timer callback, which already holds the blockchain semaphore.
+
+MineBlock skips its round with the message "no Bitcoin peer is connected." when NetworkParent.IsPeerConnected() is false, checked right after IsBlockTipAtHeaderTip of the parent chain, so that an anchor that would reach no peer does not count as missed and raise the anchor fee.</Solution><ImplementerItem>2</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Route payments</Name><Description>Payments reach peers through NetworkBToken.SendTX</Description><Committed>true</Committed><Status></Status></Item><Item><Number>2</Number><Name>Send anchors</Name><Description>Miner sends anchors through parent Network</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>2</Number><Name>Add events</Name><Description>Blockchain announces blocks inside database transactions</Description><Implementation><Name>Add events</Name><Solution># Scope
+
+This step adds the two events of Blockchain that run inside the database transactions of a block, so that a later step can let the Miner keep its outputs and the confirmation of its anchors in step with the parent chain. No subscriber exists yet, and MarkTXsOwnedConfirmed and ReopenTXsOwned stay until TXsOwnedStored leaves Blockchain.
+
+# Item Add events
+
+Blockchain declares internal event Action&lt;Block&gt; OnBlockInsertedInTransaction and internal event Action&lt;Block&gt; OnBlockRolledBackInTransaction beside OnBlockInserted and OnBlockRolledBack.
+
+InsertBlocksQueued invokes OnBlockInsertedInTransaction?.Invoke(block) inside its LiteDatabase.RunTransaction right after MarkTXsOwnedConfirmed, before ChainRoot.HeaderTipBlockchain moves to the block. RollBack invokes OnBlockRolledBackInTransaction?.Invoke(block) inside its LiteDatabase.RunTransaction right after ReopenTXsOwned. The block of the rollback carries its height in block.Header.Height, from which a subscriber undoes its state.
+
+Both events are invoked directly, not through Announce, so an exception of a subscriber reaches RunTransaction, which rolls the transaction back and rethrows, as an exception of MarkTXsOwnedConfirmed or ReopenTXsOwned does today. In RollBack, the existing catch then reports the database as corrupt and rethrows.
+
+# Constraint for subscribers
+
+InsertBlocksQueued catches ProtocolException around its transaction and answers it with RejectBlock. A subscriber of OnBlockInsertedInTransaction that let a ProtocolException through would therefore make Blockchain reject a valid block. The later step that subscribes the Miner must keep ProtocolException inside its handler or convert it.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Add events</Name><Description>Blockchain invokes both events inside block transactions</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>1</Number><Name>Extract Miner</Name><Description>Make Miner standalone class with event subscriptions</Description><Implementation><Name>Extract Miner</Name><Solution># Scope
+
+This step makes the Miner a class of its own that Node builds and that learns of tip changes through the chain events. The anchors, the Bitcoin outputs, the Network of the parent chain and the LiteDatabase of the parent chain stay out of this step: the Miner keeps calling TryCreateTXAnchor, CountAnchorsMissed and GetCostAnchor of the parent chain as today, and its constructor takes only the child chain and the parent chain. BTokenCore-Testbench is not part of the solution and stays untouched.
+
+# Item Add CreateBlockNext
+
+BlockchainBToken gets internal Block CreateBlockNext(), which takes over from MineBlock of the Miner the check of Synchronizer.IsAccountsAtTip, the creation of the block with SizeBlockMax, the TXs from TXPool.GetTXs, the coinbase and the header with Height, HashPrevious, MerkleRoot, HashAnchors and HashAccounts. CreateTXCoinbase moves from the Miner into BlockchainBToken. When the accounts are not at the tip, CreateBlockNext throws a ProtocolException with the message "the accounts are not at the tip.", and the ProtocolException of Accounts.ComputeHash passes through, so both skip reasons reach the Miner as before.
+
+MineBlock of the Miner computes the height for its skip message as Blockchain.GetHeight() + 1, checks IsBlockTipAtHeaderTip of the parent chain first, then calls CreateBlockNext inside a try that catches ProtocolException and reports prefixSkip plus the message. The catch must stay inside MineBlock, because RunTimer stops mining on any exception. isReanchor compares block.Header.HashPrevious with HashTipRound instead of the tip of ChainRoot. The only change in behaviour is the order of the two skip checks when both fail.
+
+# Item Subscribe events
+
+ScheduleReanchor takes the hash of the new child tip as a parameter and compares it with HashTipRound. HandleParentTip takes the inserted parent Block and returns early unless blockParent.Header.HeaderNext is null, the check HandleBlockParentInserted makes today.
+
+The constructor of the Miner subscribes HandleParentTip to OnBlockInserted of the parent chain, a lambda calling ScheduleReanchor with block.Header.Hash to OnBlockInserted of the child chain, and a lambda calling ScheduleReanchor with block.Header.HashPrevious to OnBlockRolledBack of the child chain. HandleTipUpdated of BlockchainBToken keeps only Synchronizer.HandleTipUpdated, and HandleBlockParentInserted drops its call of HandleParentTip but keeps the deletion of BlocksStoredAwaitingAnchor by lock time for the parent tip.
+
+While the Miner is still nested, the constructor of BlockchainBToken builds it after blockchainParent.OnBlockInserted += HandleBlockParentInserted, so that HandleParentTip runs after the winning BToken block is inserted. At startup the replay of AnnounceBlocksLoaded reaches the Miner while TimerMining is null, so HandleParentTip returns and ScheduleReanchor changes no timer.
+
+# Item Move isAccountsAtTip
+
+GetSnapshotState of BlockchainBToken reports "isAccountsAtTip" from Synchronizer.IsAccountsAtTip, and GetSnapshotState of the Miner drops it. In the GUI, Update of the Miner model in BTokenGUI/Models/Miner.cs takes isAccountsAtTip as a second parameter, and Update of BTokenGUI/Models/Blockchain.cs passes it from its snapshotState.
+
+# Item Extract Miner
+
+Miner.cs drops the enclosing partial BlockchainBToken and declares internal class Miner in the namespace BTokenCore. The constructor takes BlockchainBToken blockchain and Blockchain blockchainParent and keeps the parent chain in a field BlockchainParent, which replaces every Blockchain.BlockchainParent.
+
+BlockchainBToken loses the field MinerBlockchain with its construction, StartMining and StopMining, and the entry "miner" of its snapshot. IDToken becomes internal, and StoreBlockAwaitingAnchor changes from protected to internal.
+
+Node gets a field Miner, built in its constructor after both chains as new(BlockchainBToken, BlockchainBitcoin), so the Miner subscribes to the parent chain after BlockchainBToken. Node.StartMining and Node.StopMining call Miner.StartMining and Miner.StopMining through BlockchainBToken.RunLocked. Node.GetSnapshotState adds the snapshot of the Miner as "miner" to the snapshot of BlockchainBToken inside the same RunLocked, so the GUI keeps reading the Miner under the BToken chain unchanged.</Solution><ImplementerItem>4</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Add CreateBlockNext</Name><Description>BlockchainBToken builds next block for Miner</Description><Committed>true</Committed><Status></Status></Item><Item><Number>2</Number><Name>Subscribe events</Name><Description>Miner learns tip changes through chain events</Description><Committed>true</Committed><Status></Status></Item><Item><Number>3</Number><Name>Move isAccountsAtTip</Name><Description>BlockchainBToken snapshot reports isAccountsAtTip, GUI follows</Description><Committed>true</Committed><Status></Status></Item><Item><Number>4</Number><Name>Extract Miner</Name><Description>Miner becomes own class built by Node</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan></Subplans></Plan>

@@ -1,0 +1,199 @@
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Present mining as one converter</Name><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Description># Goal
+The Mining panel in the Chain panel presents mining as one coherent process instead of two separate units. Today it shows the Anchorer and the Miner in two inner borders of their own, which is a leftover of the former GUI classes Anchorer and Miner and lets the node's class split show through.
+
+# Mining as a converter
+Mining is a converter from Bitcoin to BToken. The converter is one unit with two sides. On its Bitcoin side, above, it produces anchor tokens, which is how it is connected to the Bitcoin system. On its BToken side, below, it produces blocks, which is how it is connected to the BToken system.
+
+At the Bitcoin side, the user fuels the converter with bitcoin funds. As reward, the user gets BToken tokens at the BToken side.
+
+# Layout
+The Mining panel holds no inner borders for the Anchorer and the Miner. It reads from top to bottom along the conversion.
+
+At the top, the Bitcoin side shows the fuel: the funding address, the funds and their withdrawal.
+
+The budget works like a valve between the bitcoin funds and the converter, because it sets how fast the converter burns the fuel. It therefore sits below the funds and above the converter.
+
+The converter in the middle holds the toggle button, which starts and stops mining, and the Miner's state. The node reports one state per mining round, so the panel shows it once, in the converter, and not on the Bitcoin side or the BToken side.
+
+At the bottom, the BToken side shows the reward: the revenue and its withdrawal.
+
+# Separating the parts
+The Bitcoin side, the valve, the converter and the BToken side are set apart only by spacing and simple drawings, without headings or separators. A vertical flow line runs through the panel from the Bitcoin side to the BToken side, with a valve symbol at the budget and an arrow into the converter.
+
+# A wallet on each side
+The model Mining gets a nested class Wallet, which groups a side's funding address, its funds and its withdrawal into one entity. Mining holds one Wallet for the Bitcoin side and one for the BToken side, and the Mining panel presents both sides with the same Wallet presentation.
+
+The BToken side's Wallet shows no funding address, only its funds, which are the Miner's revenue, and their withdrawal. BTokenCore's Miner Wallet holds one key per account segment and its revenue spreads across all of them, so its AddressAccountReceiving would only name the last key loaded, and nobody has to send BToken to it.
+
+# The wallet as a symbol
+The Mining panel presents each Wallet as one symbol on its side of the converter. Clicking the symbol opens a separate wallet panel in which the user interacts with the Wallet: the funding address, the exact amount of the funds and their withdrawal. The exact amount appears only in the wallet panel, not next to the symbol.
+
+The symbol gives quick feedback on the amount of its funds by its filling, like a fuel bar indicator, so the user sees at a glance how much fuel is left on the Bitcoin side and how much reward has built up on the BToken side.
+
+# Filling of the Bitcoin side
+Because the bitcoin funds have no upper limit, the filling of the Bitcoin side is the funds divided by the sum of the funds and a scale. The filling is empty without funds, half full when the funds equal the scale, and approaches full for large funds.
+
+The scale is one day of budget, which is 144 times the budget, because the budget is set per 10 minutes. The symbol is thus half full when the funds last for one more day of mining. One day suits a miner that the user does not want to look at every hour.
+
+# Filling of the BToken side
+The BToken side gets a configurable automatic withdrawal level: as soon as the Miner's revenue reaches that level, the revenue is withdrawn automatically. The level is the full mark of the BToken side's filling, so the filling is simply the revenue divided by the level and reaches full just when the automatic withdrawal happens.
+
+A scale taken from the user's own reward over the last day was dropped, because the scale would then be measured from the same rewards it is meant to judge: on the first day of mining the symbol would jump to half full at the first block, and once mining stops, the scale would drop to zero while the revenue stays, so the symbol would show full.
+
+# Automatic withdrawal in BTokenCore's Miner
+The automatic withdrawal is a function of BTokenCore's Miner, not of the GUI, because the GUI would miss it while it is closed. It belongs to the Miner and not to a service of BTokenCore's Wallet, because the Miner already creates the revenue withdrawal with CreateTXsRevenue, the Wallet knows no account balances, and the Miner would be the only user of such a service.
+
+# Configuring the automatic withdrawal
+The user enables the automatic withdrawal in the withdrawal form of the BToken side, which WalletBToken opens. The form offers an option "auto", and for it a field for the automatic withdrawal level. Choosing "auto" sends the setting to BTokenCore's Miner and puts the Miner into auto mode. The form's address and fee become the target and the fee of every automatic withdrawal.
+
+The withdrawal form of the bitcoin funds hides the option "auto".
+
+BTokenCore's Miner keeps the setting of the automatic withdrawal across restarts of the node.
+
+# Out of scope
+The withdrawal form's title "Withdraw Miner revenue", which Mining gives WalletBToken as its TitleWithdrawal, stays as it is for now.</Description><Subplans><Subplan><Number>5</Number><Name>Offer auto</Name><Description>Add option auto to BToken withdrawal form</Description><Implementation><Name>Offer auto</Name><Solution># Scope
+This step adds the option "auto" to the wallet panel, the overlay in Views/WithdrawalView.axaml, for the BToken side, and wires it to the RPC methods setWithdrawalAutoMiner and stopWithdrawalAutoMiner of BTokenCore's Miner. It changes only the GUI: Models/Mining/Mining.cs, Models/Mining/Wallet.cs and Views/WithdrawalView.axaml.
+
+The change is one item, because the option, its level field and the sending of the setting only make sense together.
+
+# Decision taken as default
+The master plan says how the user switches auto mode on, not how off. This solution takes Claude's default, which Reto can change before staging: when the user sends with the option "auto" cleared while the Miner is in auto mode, the panel first calls stopWithdrawalAutoMiner and then withdraws as today. The option thus always shows and sets the Miner's mode.
+
+# Wallet
+Wallet gets the get-only property IsAutoOffered, which its constructor sets: true for WalletBToken and false for WalletBitcoin, so that the withdrawal form of the bitcoin funds hides the option, as the master plan demands.
+
+# Mining
+Mining keeps the level from the snapshot's "levelWithdrawalAuto" in a field LevelWithdrawalAutoNode, a long?, which Update sets and which already feeds WalletBToken's filling.
+
+Mining gets the observable properties IsWithdrawalAutoChosen, a bool bound to the option "auto", and LevelWithdrawalAuto, a decimal? bound to the level field. PropertiesParameter maps the node's parameter "level" to LevelWithdrawalAuto, so that a level the node rejects marks the field like a wrong address or fee.
+
+OpenFormWithdrawal sets IsWithdrawalAutoChosen to whether LevelWithdrawalAutoNode is not null and LevelWithdrawalAuto to LevelWithdrawalAutoNode, so the panel opens showing the Miner's current mode and level.
+
+Withdraw sends, while IsWithdrawalAutoChosen is set, setWithdrawalAutoMiner with the address, the fee and the level through Node.SendRequest instead of the withdrawal. Otherwise it first sends stopWithdrawalAutoMiner if LevelWithdrawalAutoNode is not null, and then the withdrawal with WalletWithdrawal.MethodWithdrawal as today. In both cases a success closes the panel, and an error marks the faulty fields or sets ErrorWithdrawal as today.
+
+# Wallet panel
+Below the fee field, WithdrawalView shows a CheckBox with the content "auto", bound to IsWithdrawalAutoChosen and visible only while WalletWithdrawal.IsAutoOffered is true. Below it, a row with the label "Automatic withdrawal level" and a NumericUpDown bound to LevelWithdrawalAuto, formatted like the fee field, is visible only while the option "auto" is set.
+
+The Send button keeps its text. With the option "auto" set, it sends the setting instead of withdrawing, which the visible level row makes clear.
+
+# File format
+All edited files keep LF line endings and no byte order mark.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Offer auto</Name><Description>Send automatic withdrawal setting from wallet panel</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>4</Number><Name>Symbolize Wallets</Name><Description>Show each Wallet as symbol with filling</Description><Implementation><Name>Symbolize Wallets</Name><Solution># Scope
+This step turns the withdrawal form into the wallet panel and shows each Wallet of the model Mining as a symbol with a filling. It changes only the GUI: Models/Mining/Mining.cs, Models/Mining/Wallet.cs, Views/ChainView.axaml and Views/WithdrawalView.axaml. BTokenCore already sends "levelWithdrawalAuto" in the Miner's snapshot. The option "auto" in the withdrawal form is the next step, which builds on this one.
+
+The step has two items. Open wallet panel makes the overlay the place where the user sees the exact funds and withdraws, still opened by the Withdraw buttons. Draw symbols then replaces the Wallet rows of the Mining panel by the symbols, which open that panel.
+
+# Decisions taken as defaults
+Two questions of this step are not decided in the master plan, and Reto has not decided them yet. This solution takes Claude's defaults, which Reto can change before staging.
+
+The wallet panel is the existing overlay WithdrawalView, extended, and not a second overlay that opens the withdrawal form. The master plan lists the funding address, the exact amount of the funds and their withdrawal as the content of the wallet panel, and the withdrawal form already shows the funds and holds the withdrawal, so a second overlay would only repeat it.
+
+While the Miner is not in auto mode, the snapshot's "levelWithdrawalAuto" is null and the BToken side has no full mark. The BToken symbol is then full as soon as there is any revenue and empty without revenue, so that the user still sees that reward waits to be withdrawn.
+
+# Open wallet panel
+In Wallet, Funds becomes a long?, null while the accounts synchronize, and Mining.Update sets it from "funds" and from "revenue" as numbers. The text "unknown while the accounts synchronize" moves from Mining.Update into the binding of the wallet panel as its TargetNullValue.
+
+WithdrawalView shows, below the title, the funding address of WalletWithdrawal in the format "Funding address: {0}", visible only while it is not null, then the exact funds in the format "Funds: {0}", and then the address and fee fields, the error, Send and Cancel as today. Cancel is renamed to Close, because the panel now also serves for looking at the Wallet.
+
+The Mining panel's TemplateWallet stops showing the funding address and the funds, which are in the wallet panel now, and keeps only the Withdraw button, so the Mining panel stays usable until the next item adds the symbols.
+
+# Draw symbols
+Wallet gets the observable property Filling, a double between 0 and 1, which Mining.Update sets after the funds.
+
+For WalletBitcoin, the filling is the funds divided by the sum of the funds and one day of budget, which is 144 times the Miner's budget. The budget is the one in the snapshot's "budget", which the node actually burns, not the one typed into the panel's budget field. Without funds, the filling is 0, which also covers a budget of 0.
+
+For WalletBToken, the filling is the revenue divided by the snapshot's "levelWithdrawalAuto", capped at 1. While that level is null, the filling follows the default above. While the revenue is null, the filling is 0.
+
+The symbol is a Button whose content draws a wallet: a Border of about 40 by 52 with a rounded frame in the accent brush SystemControlHighlightAccentBrush, which the flow line already uses, holding a Border in the accent brush that fills it from the bottom. That inner Border has RenderTransformOrigin "0.5,1" and a ScaleTransform whose ScaleY binds to Filling, so the symbol fills like a fuel bar indicator. The Button binds to the Wallet's command, renamed from OpenWithdrawal to OpenPanel, because it now opens the wallet panel.
+
+In the Mining panel, the left column widens from 32 to 56, and the two symbols sit in it on the flow line, WalletBitcoin's symbol in the row of the Bitcoin side and WalletBToken's symbol in the row of the BToken side, centered on the line, so the flow runs from the Bitcoin symbol through the valve and the converter into the BToken symbol. The template TemplateWallet and the two ContentControls in the content column go away, since the symbols replace them.
+
+# File format
+All edited files keep LF line endings and no byte order mark.</Solution><ImplementerItem>2</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Open wallet panel</Name><Description>Turn withdrawal form into the wallet panel</Description><Committed>true</Committed><Status></Status></Item><Item><Number>2</Number><Name>Draw symbols</Name><Description>Show each Wallet as symbol with filling</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>3</Number><Name>Automate withdrawal</Name><Description>Miner withdraws revenue automatically at configured level</Description><Implementation><Name>Automate withdrawal</Name><Solution># Scope
+This step adds the automatic withdrawal to BTokenCore's Miner in BToken/Miner.cs, with its RPC methods in RPCServer.cs and its level in the Miner's snapshot. The GUI is not touched: the option "auto" in the withdrawal form and the wallet symbol with its filling are later steps that build on this one.
+
+The step has two items. Store setting makes the setting configurable, persistent and visible in the snapshot. Withdraw automatically then acts on it.
+
+# Store setting
+The Miner gets the fields IDAccountWithdrawalAuto, the target account as byte[], FeeWithdrawalAuto as long and LevelWithdrawalAuto as long?, which is null while the Miner is not in auto mode.
+
+The Miner stores the setting in the BToken database, which it reaches through its Blockchain's LiteDatabase, in a collection "settingsMiner" as one BsonDocument with the id "withdrawalAuto" and the fields address, fee and level. The Miner's constructor loads that document if it exists, so the setting survives restarts of the node, as the master plan demands.
+
+The Miner gets the method SetWithdrawalAuto with the target account, the fee and the level, which sets the three fields and upserts the document, and the method StopWithdrawalAuto, which clears LevelWithdrawalAuto and deletes the document. SetWithdrawalAuto throws a ProtocolException for the parameter "level" when the level is not above zero, and for the parameter "fee" when the fee is negative, in the way StartMining checks its budget.
+
+RPCServer gets the methods "setWithdrawalAutoMiner", which reads the parameters "address" with ReadIDAccount and "fee" and "level" with ReadInt64, and "stopWithdrawalAutoMiner" without parameters. Both run under Node.BlockchainBToken.RunLocked like startMining and stopMining.
+
+The Miner's GetSnapshotState adds the entry "levelWithdrawalAuto" with LevelWithdrawalAuto, which is null outside auto mode, so that the GUI can take the level as the full mark of the BToken side's filling in a later step.
+
+The master plan names only the switching on of auto mode. The method stopWithdrawalAutoMiner is added as the way back, because a mode the user can switch on must also be switchable off. Reto can drop it before staging.
+
+# Withdraw automatically
+The Miner's constructor gets the BToken network as an additional parameter, a field NetworkBToken, and Node passes its NetworkBToken when it creates MinerBToken. The Miner needs it to send the withdrawal transactions, as WithdrawRevenueMiner in RPCServer does with Node.NetworkBToken.SendTX.
+
+The computation of the revenue, which GetSnapshotState does today with Revenue ??= and the sum of the balances of the Miner Wallet's accounts, moves into a method GetRevenue, so that GetSnapshotState and the automatic withdrawal share it.
+
+The handler that the Miner registers on the BToken blockchain's OnBlockInserted, which today resets Revenue and calls ScheduleReanchor, also calls a new method TryWithdrawAuto after resetting Revenue. TryWithdrawAuto does nothing while LevelWithdrawalAuto is null, while GetRevenue returns null because the accounts are not at the tip, or while the revenue is below the level. Otherwise it calls CreateTXsRevenue with IDAccountWithdrawalAuto and FeeWithdrawalAuto, sends each transaction with NetworkBToken.SendTX and reports the withdrawal through ReportState, for example "Withdrew 3 payments of 120000 in total automatically.".
+
+TryWithdrawAuto also does nothing while an earlier withdrawal of the revenue still waits in the TX pool. GetBalanceAccount returns the balance of the account at the tip, while CreateTXBTokenUnsigned takes the nonce from TXPool.LoadAccountPending, so a second withdrawal in the next block would spend the same balance again with the next nonce. TryWithdrawAuto therefore skips while the pending account of one of the Miner Wallet's accounts has a higher nonce than its account at the tip.
+
+An exception from CreateTXsRevenue or SendTX is caught in TryWithdrawAuto and reported through ReportState, so that a failing automatic withdrawal never breaks the insertion of a block.
+
+# File format
+Miner.cs, RPCServer.cs and Node.cs keep their encoding, byte order mark and line endings: Miner.cs has a byte order mark.</Solution><ImplementerItem>2</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Store setting</Name><Description>Persist automatic withdrawal setting, set via RPC</Description><Committed>true</Committed><Status></Status></Item><Item><Number>2</Number><Name>Withdraw automatically</Name><Description>Withdraw revenue when it reaches level</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>2</Number><Name>Group Wallets</Name><Description>Group each side into nested class Wallet</Description><Implementation><Name>Group Wallets</Name><Solution># Scope
+This step adds to the model Mining the nested class Wallet, one for the Bitcoin side and one for the BToken side, and lets the Mining panel and WithdrawalView present both sides through it. The node's snapshot, the RPC requests and their parameters stay as they are. The withdrawal form's title stays out of scope, so each Wallet keeps today's title.
+
+The change is one item, because the Wallet class, the changes in Mining, the shared presentation in ChainView and the rewiring of WithdrawalView only compile together.
+
+# The nested class Wallet
+Models/Mining.cs gets the nested public partial class Wallet, derived from ObservableObject. Inside Mining, the name Wallet then means Mining.Wallet, while MainViewModel's property Wallet still means the class Wallet of the user story Wallet, because MainViewModel lies outside Mining.
+
+Wallet holds the observable properties Address and Funds, both strings, and the get-only properties MethodWithdrawal and TitleWithdrawal, which its constructor sets together with a private field Mining that refers to the owning Mining. Its command OpenWithdrawal calls Mining's OpenFormWithdrawal with the Wallet itself.
+
+# Mining
+Mining gets the get-only properties WalletBitcoin and WalletBToken, which its constructor creates: WalletBitcoin with the method "withdrawBitcoin" and the title "Withdraw bitcoin", WalletBToken with the method "withdrawRevenueMiner" and the title "Withdraw Miner revenue".
+
+Mining loses the properties Funds, AddressFunding and Revenue. Update sets WalletBitcoin.Address from "addressFunding", WalletBitcoin.Funds from "funds" as text, and WalletBToken.Funds from "revenue", with the text "unknown while the accounts synchronize" for null as today. WalletBToken.Address stays null, because the BToken side has no funding address.
+
+Mining loses the commands OpenWithdrawal and OpenWithdrawalRevenue and the properties MethodWithdrawal, TitleWithdrawal, BalanceWithdrawal and IsWithdrawalOpen. In their place, Mining holds the observable property WalletWithdrawal, the Wallet whose withdrawal form is open, or null while none is open. OpenFormWithdrawal takes that Wallet, clears the errors and sets WalletWithdrawal. CancelWithdrawal and a successful Withdraw set WalletWithdrawal to null, and Withdraw sends WalletWithdrawal.MethodWithdrawal with the address and fee. AddressWithdrawal, FeeWithdrawal, ErrorWithdrawal and the error marking stay in Mining, because only one withdrawal form is ever open.
+
+# ChainView
+UserControl.Resources gets a second DataTemplate, TemplateWallet, with x:DataType models:Mining+Wallet. It shows the funding address with the format "Funding address: {0}", visible only while Address is not null, and below it the row with the funds in the format "Funds: {0}" and the Withdraw button bound to the Wallet's OpenWithdrawalCommand.
+
+In the Mining panel, the Bitcoin side's row and the BToken side's row each give way to a ContentControl with the template TemplateWallet, bound to WalletBitcoin and to WalletBToken. Both sides thus show the same Wallet presentation, and the BToken side labels its revenue as funds. The budget, the converter, the flow line, the valve symbol and the arrow stay as they are.
+
+# WithdrawalView
+The Grid stays bound to Mining and is visible while WalletWithdrawal is not null. The title binds to WalletWithdrawal.TitleWithdrawal, and the balance line binds to WalletWithdrawal.Funds with the format "Funds: {0}". The balance line then shows the current funds while the form is open, instead of the funds at the moment of opening. Address, fee, error, Send and Cancel stay as they are.
+
+# File format
+Mining.cs, ChainView.axaml and WithdrawalView.axaml keep LF line endings and no byte order mark.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Group Wallets</Name><Description>Move each side into nested class Wallet</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>1</Number><Name>Rearrange Mining</Name><Description>Lay out Mining panel as one converter</Description><Implementation><Name>Rearrange Mining</Name><Solution># Scope
+This step changes only the Mining panel in Views/ChainView.axaml. The model Mining, its bindings and commands, WithdrawalView and the connector lines above and below the Mining panel stay as they are. The withdrawal form's title stays out of scope.
+
+The step has two items. Reorder Mining gives the panel its order from fuel to reward and already works on its own with spacing alone. Draw flow adds the drawings on top of that layout.
+
+# Reorder Mining
+The two inner Borders with Classes Panel and the texts "Anchorer" and "Miner" go away. The outer Border with the accent-colored frame and the title "Mining" stays.
+
+Below the title, the panel holds a Grid with two columns, a narrow column of fixed width 32 on the left for the drawings and a column filling the rest for the content, and four rows for the four parts, in this order.
+
+The Bitcoin side holds the funding address and the row with the funds and its Withdraw button bound to OpenWithdrawalCommand.
+
+The valve holds the row with the label "Budget in satoshis per 10 minutes" and its NumericUpDown bound to Budget.
+
+The converter holds the toggle button bound to ToggleMiningCommand, with its two TextBlocks Start and Stop switched by IsMining, and below it the SelectableTextBlock bound to StateMiner.
+
+The BToken side holds the row with the revenue and its Withdraw button bound to OpenWithdrawalRevenueCommand.
+
+The parts are set apart only by spacing: a larger margin between the rows than the spacing within a part, without headings or separators. In this item the left column stays empty. All bindings keep their current paths, because the panel's DataContext stays Mining with x:DataType models:Mining.
+
+# Draw flow
+The left column holds the drawings, all in the accent brush SystemControlHighlightAccentBrush, which the connector lines above and below the Mining panel already use.
+
+A vertical flow line, a Border of width 2 centered in the left column, spans all four rows with Grid.RowSpan, so it runs from the Bitcoin side to the BToken side.
+
+At the valve's row, a Path draws the usual valve symbol over the flow line: two filled triangles meeting tip to tip at the line, centered vertically on the budget row.
+
+At the top of the converter's row, a Path draws a filled arrowhead pointing down on the flow line, so the flow enters the converter.
+
+The drawings lie in the left column so that they never overlap the content. Their sizes stay small, about 16 by 16, so the panel keeps its current width.
+
+# File format
+ChainView.axaml keeps LF line endings and no byte order mark.</Solution><ImplementerItem>2</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Reorder Mining</Name><Description>Order Mining panel from fuel to reward</Description><Committed>true</Committed><Status></Status></Item><Item><Number>2</Number><Name>Draw flow</Name><Description>Add flow line, valve symbol and arrow</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan></Subplans></Plan>

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Pipe Anchors Into The TX Pool</Name><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Description># Goal
+A new anchor no longer flies in a straight line from the converter to the TX pool cone. A pipe leads from the converter up into the TX pool cone, and the anchor chip flows through it.
+
+# Anchor pipe
+The pipe leaves the converter at its right upper corner and climbs on the right side of the Bitcoin tank and of the tip block of the Bitcoin chain, up beyond the rim of the TX pool cone. There it bends over and ends above the rim, so that the anchor chips drop into the cone. The pipe is drawn like the other tubes of the chain view.
+
+# Anchor flight
+The flight of a new anchor from the converter into the TX pool cone follows the pipe: up the pipe, around the bend and down into the cone. Every other flight stays as it is.</Description><Subplans><Subplan><Number>2</Number><Name>Pipe Flight</Name><Description>New anchors fly along the anchor pipe</Description><Implementation><Name>Pipe Flight</Name><Solution># Scope
+This step changes StartFlight in ChainView.axaml.cs and marks the anchor pipe in ChainView.axaml. A new anchor is a good of type Anchor without Origin, which StartFlight today starts at PanelConverter and moves in a straight line with CubicEaseInOut over SECONDS_FLIGHT to the place FindControl finds for it. Such a flight now runs along the anchor pipe. Every other flight keeps its straight line.
+
+# Finding the pipe
+The accent Path of the anchor pipe in TemplateBlockchain gets the class pipeAnchor. StartFlight finds it among the visual descendants of the ChainView as the Path with that class whose DataContext is the blockchain of the flights ItemsControl, so a flight of the Bitcoin chain finds the pipe of the Bitcoin chain. Without such a Path, as in the BToken chain, the flight stays straight.
+
+# Route along the pipe
+The pipe's geometry is GeometryPipeAnchor in the coordinates of its Path. StartFlight samples it with Geometry.TryGetPointAtDistance at a fixed spacing from 0 to Geometry.ContourLength and translates every point with TranslatePoint from the Path into the flights ItemsControl. The first point replaces the centre of PanelConverter as start of the flight, so the anchor chip appears at the right upper corner of the converter.
+
+After the existing wait for TaskSlideBlocks, StartFlight appends the straight way from the end of the pipe to the place of the anchor in the TX pool cone, sampled at the same spacing, so all points lie equally apart.
+
+# Animation
+The route becomes one call of Animate with the Canvas.Left and Canvas.Top tracks of all points, offset by OFFSET_CENTER_GEM as today. Animate spaces its key frames evenly, so equally spaced points with LinearEasing give a steady flow through the pipe. The duration follows from the length of the route and a new constant for the speed in the pipe, about 320 per second, which makes the flight about one and a half seconds long. Land is called after the animation as for every flight.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Pipe Route</Name><Description>StartFlight moves new anchors along GeometryPipeAnchor</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>1</Number><Name>Draw Pipe</Name><Description>Pipe climbs from converter into TX pool</Description><Implementation><Name>Draw Pipe</Name><Solution># Scope
+This step changes only ChainView.axaml and only draws the pipe. The anchors keep their straight flight from the converter into the TX pool cone until the step of the anchor flight, which will let them follow the geometry of this pipe.
+
+# Frame of reference
+The pipe is drawn in TemplateBlockchain, because most of its route lies there, in a Canvas of size zero in grid row 0 and column 1, aligned right and top, as the last child of the grid, so it lies in front of the cones and blocks. Its coordinates are therefore relative to the right edge of the blocks column and the top of the grid. The Canvas does not clip, so the pipe reaches below the template down to the converter, where the converter, drawn later in the Miner panel, covers the pipe's start. The Canvas is visible with IsTXPoolVisible, so only the Bitcoin chain shows the pipe, and it is not hit test visible.
+
+The rows have fixed heights from their content: row 0 holds the TX pool cone, 112 high with a bottom margin of minus 7, so 105; row 1 the blocks with their margins, 138; row 2 the tank, 112. In these coordinates the TX pool cone spans x from minus 75 to minus 3 with its rim at y 10, the tip block spans x from minus 84 to minus 12 from y 105, the tank spans x from minus 84 to minus 12 from y 243, and the right upper corner of the converter lies at about x minus 17 and y 350. The converter position comes from the layout estimate of the converter move, so the start of the pipe may need a small correction after a look at the running app.
+
+# Route
+A new StreamGeometry GeometryPipeAnchor holds the route M-17,354 L-17,334 C-17,322 6,322 6,310 L6,-6 A12,12 0 0 0 -6,-18 L-27,-18 A12,12 0 0 0 -39,-6 L-39,0. It leaves the converter at its right upper corner, bends right below the tank collar to x 6, climbs on the right of the tank, the rail and the tip block, passes the rim of the TX pool cone on its right, bends left over the cone with a radius of 12, bends down above its centre and ends at y 0, just above the rim, so the anchor chips drop into the cone.
+
+# Drawing
+The pipe uses the three layers of the other tubes: the accent stroke of 8, the window background stroke of 5 and the accent stroke of 5 at opacity 0.36, with round joins.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Anchor Pipe</Name><Description>TemplateBlockchain draws GeometryPipeAnchor up to the cone</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan></Subplans></Plan>

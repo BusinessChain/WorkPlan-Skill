@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Fix Anchor Misses and Show Sync Hint</Name><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Description># Anchor TXs with several anchors
+A fresh agent analysed the Bitcoin blocks since the release of Bitcoin Core 30. In the last week about two thirds of the hashrate mined TXs with several OP_RETURN outputs: Foundry USA, F2Pool, ViaBTC, SpiderPool and MARA Pool. AntPool, Luxor and SECPOOL, about 28 percent together, never mined one, and neither did OCEAN; Braiins Pool is unclear. Pools adopted such TXs only from about April 2026. A TX with a single anchor, whose OP_RETURN script stays below 83 bytes, is standard for all of them.
+
+So an anchor TX with several anchors misses about a third of the Bitcoin blocks whatever its fee. The fee feedback controller cannot tell such a miss from a miss caused by a too low fee, and would raise the fee after it.
+
+# Sync hint before mining
+Before starting the BToken miner, the user should see whether the node is probably synced. Today the GUI shows no sync state; the user learns about a missing sync only after starting, when the miner skips each round and StateRoundLast names the chain that is behind.
+
+The node's state snapshot reports the two checks the miner already runs before each round: whether the accounts are at the tip (IsAccountsAtTip) and whether the Bitcoin blocks are at the Bitcoin header tip (IsBlockTipAtHeaderTip). These checks only compare the node with the headers it knows, so the snapshot also reports the age of the Bitcoin tip header, taken from its timestamp. A Bitcoin tip header younger than about an hour suggests that the known headers are current.
+
+The GUI shows the sync hint next to the miner's Start button. The hint is a guess, not a guarantee, and the miner's own checks stay in place.</Description><Subplans><Subplan><Number>2</Number><Name>Sync Hint</Name><Description>Show probable sync state beside Start button</Description><Implementation><Name>Sync Hint</Name><Solution># Node
+Miner.GetSnapshotState in BTokenCore adds three keys to the snapshot of the miner. The key isAccountsAtTip carries Blockchain.Synchronizer.IsAccountsAtTip(), and the key isBlockTipAtHeaderTip carries Blockchain.BlockchainParent.IsBlockTipAtHeaderTip(), the same two checks Miner.MineBlock runs before each round. The key secondsAgeTipBitcoin carries the current Unix time minus UnixTimeSeconds of the Bitcoin header tip, which is ChainRoot.HeaderTip of Blockchain.BlockchainParent cast to HeaderBitcoin. The age uses the header tip, not the block tip, because it judges whether the known headers are current.
+
+# GUI
+Miner in BTokenGUI gets an observable property HintSync, which Miner.Update fills from the three keys: synced when both checks pass and the Bitcoin header tip is younger than one hour, otherwise a text naming what is behind, such as that the accounts are not at the tip, that the Bitcoin blocks are not at the Bitcoin header tip, or the age of the Bitcoin header tip. The text calls the state probable, since it is a hint and no guarantee.
+
+ChainView.axaml shows HintSync in a SelectableTextBlock in the StackPanel of the Start and Stop buttons, right after the Stop button, vertically centered.
+
+# One item
+The node keys have no purpose without the GUI, and the GUI reads them with GetProperty, which throws while the node does not send them, so both parts form one item.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Sync Hint</Name><Description>Show probable sync state beside Start</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>1</Number><Name>Standard Anchors</Name><Description>Keep anchor TXs standard for all pools</Description><Implementation><Name>Standard Anchors</Name><Solution># Why the second anchor moves into its own anchor TX
+Each anchor is a separate ticket in DrawAnchorsWinner, which picks the winner by the anchor's hash score, not by its fee. Savings exist to buy a second ticket per round, and Miner.MineBlock used to bundle that second anchor into the same anchor TX (CountAnchorsRound 2). Such a TX has several OP_RETURN outputs and misses about a third of the Bitcoin blocks. So every anchor TX carries exactly one anchor, and the savings buy the second anchor as a separate anchor TX.
+
+A separate anchor TX needs its own funding: BlockchainBitcoin.TryCreateTXAnchor funds only from confirmed outputs that no unconfirmed anchor TX occupies, and today the Bitcoin wallet holds a single output. Hence the miner wallet keeps a spare confirmed output, and the savings stay.
+
+# Single Anchor
+The abstract Blockchain.TryCreateTXAnchor and its overrides in BlockchainBitcoin and BlockchainBToken take one TXOutputTokenAnchor instead of List of TXOutputTokenAnchor. BlockchainBitcoin.TryCreateTXAnchor uses LENGTH_ANCHOR as the TX length for the replacement fee and the change threshold, so LENGTH_OUTPUT_ANCHOR becomes unused and goes away.
+
+Miner.MineBlock mines one block per round: the loop over countAnchorsRound, the list blocksAnchored and the list anchorsToken collapse into the single anchored block and its anchor, and the fields CountAnchorsRound and the local countAnchorsRound disappear. The branch that sets countAnchorsRound to 2 when the savings reach the price of an anchor output goes away; until the next item, savings only accumulate.
+
+# Spare output and second anchor TX
+BlockchainBitcoin.TryCreateTXAnchor splits the change of an anchor TX into two P2PKH outputs when, apart from the output the anchor TX spends, the wallet holds no confirmed output that no unconfirmed anchor TX occupies, and the change is large enough for two outputs that each pass the change threshold. The split adds one P2PKH output to the TX length, which the fee calculation of that anchor TX includes. Splitting only in this case keeps the wallet at about two outputs instead of letting the outputs grow every round.
+
+Miner.MineBlock buys a second anchor once the savings reach feeAnchor, the price of a whole anchor TX, rather than the price of an anchor output as before. It mines a second block with the next nonce and calls TryCreateTXAnchor a second time with feeAnchor, which the savings pay. If no spare output funds the second anchor TX, the round keeps its first anchor and the savings stay for a later round.
+
+Within one round, the second call of TryCreateTXAnchor must not replace the anchor TX the first call just created, although EnumerateAnchorsReplaceable today offers every unconfirmed anchor TX for replacement. A re-anchor round at the same Bitcoin height still replaces both anchor TXs of the earlier round.
+
+The key savings in Miner.GetSnapshotState and its display in BTokenGUI stay unchanged.
+
+# Out of scope
+BTokenCore-Testbench is not part of the BTokenGUI solution and already calls outdated miner methods, so the step leaves it untouched.</Solution><ImplementerItem>2</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Single Anchor</Name><Description>Anchor TX carries exactly one anchor</Description><Committed>true</Committed><Status></Status></Item><Item><Number>2</Number><Name>Second Anchor</Name><Description>Savings fund separate anchor TX from spare</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan></Subplans></Plan>

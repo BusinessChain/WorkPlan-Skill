@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Make Miner generic</Name><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Description># Problem
+
+The Miner holds the child chain BlockchainBToken, the parent chain as BlockchainBitcoin, the parent network as NetworkBitcoin and the LiteDatabase of the parent chain, and it mixes two concerns: the rounds of mining, which hold for any parent, and the funding and building of anchor TXs, which only fit a Bitcoin parent. Besides TryCreateTXAnchor with FindAnchorReplaced, GetFeeAnchor, GetLengthAnchor, AddOutputsChange and GetCostAnchor, the Bitcoin part covers OutputsOwnedStored with the nested TXOutputOwned, the handlers InsertBlockParent and RollBackBlockParent, GetFunds, and the constants LENGTH_ANCHOR, FEE_SURCHARGE_REPLACEMENT_ANCHOR and the other Bitcoin lengths and fees. BToken will later be the parent of child chains, and the Miner should then serve every parent and child pair, Bitcoin with BToken as well as BToken with a BToken child, without a second Miner.
+
+# Responsibilities
+
+The Miner keeps only what holds for every parent: the timer and the budget, StartMining and StopMining, the rounds in MineBlock and TryAnchorBlock with CreateBlockNext and StoreBlockAwaitingAnchor of BlockchainBToken, the adjustment of FeeAnchor in HandleParentTip, ScheduleReanchor, and its snapshot. Its child chain stays BlockchainBToken, while it holds the parent chain as Blockchain and the parent network as Network, using only their base members, such as GetHeight, IsBlockTipAtHeaderTip, GetSecondsAgeHeader, OnBlockInserted and IsPeerConnected.
+
+An abstract class Anchorer, nested in the Miner, owns the anchors on a parent: it stores, counts, confirms and reopens them and keeps what funds them. A subclass per parent type funds and builds the anchor TX and decides when an anchor counts as confirmed or missed. The first subclass is AnchorerBitcoin, nested in BlockchainBitcoin, so that the Bitcoin specifics sit in the scope of the Bitcoin chain while the Miner stays free of them. AnchorerBitcoin is a class of its own and uses no private member of BlockchainBitcoin, because the previous plan took the funding of anchors out of the chain classes. A later AnchorerBToken, nested in BlockchainBToken, serves a BToken parent.
+
+# Age of a header
+
+The base class Blockchain declares the abstract method GetSecondsAgeHeader with a height argument, which replaces GetSecondsAgeHeaderTip of BlockchainBitcoin. BlockchainBitcoin computes the age from the time of its header at that height. BToken headers carry no time, so BlockchainBToken calls GetSecondsAgeHeader of its parent chain with the height of the parent header that anchors its header at that height. It does not ask for the age of the parent's tip, because then a stalled BToken chain would look fresh while its parent goes on. The Miner's snapshot reads the age of the parent's header tip through GetSecondsAgeHeader of the parent chain with the height of that header tip.
+
+# Anchorer
+
+Anchorer keeps the collection AnchorsStored with the fields _id, tXRaw, fee, heightConfirmed and timeSent and the methods common to every parent: InsertAnchor, ParseAnchor through the parser of the parent chain, LoadAnchorsUnconfirmed and CountAnchorsMissed. It subscribes to OnBlockInsertedInTransaction and OnBlockRolledBackInTransaction of the parent chain, so that the stored anchors and the subclass's funding state change in the database transaction of the parent block, and it reopens the anchors confirmed at or above a rolled-back height.
+
+Its abstract members are what differs per parent: TryCreateTXAnchor, which funds, builds, signs and sends an anchor through SendTX of the parent network and stores it only after the send returned; GetCostAnchor; GetFunds; the confirmation and missing criteria of an anchor; the subclass's part of inserting and rolling back a parent block; and the fee bounds that HandleParentTip and StartMining read today from FEE_SURCHARGE_REPLACEMENT_ANCHOR and LENGTH_ANCHOR, the minimum anchor fee and the steps by which the fee rises after a missed anchor and falls after mined anchors.
+
+Because AnchorerBitcoin derives from Anchorer outside the Miner, Anchorer is internal and not private.
+
+# AnchorerBitcoin
+
+AnchorerBitcoin takes over from the Miner OutputsOwnedStored on the collection "outputsOwned" with TXOutputOwned, the Bitcoin constants, TryCreateTXAnchor with its helpers, GetCostAnchor and GetFunds, the output part of InsertBlockParent and RollBackBlockParent, the confirmation of an anchor whose input spends an own output at the inserted height, and the missing criterion that the lock time of an anchor lies below the Bitcoin tip height. It uses the wallet, the parser and the height of the parent chain and SendTX of NetworkBitcoin.
+
+# Token names
+
+The token names become the names a user knows: NAME_TOKEN of BlockchainBitcoin changes from "TokenBitcoin" to "Bitcoin", and NAME_TOKEN_BTOKEN of Node from "TokenBToken" to "BToken". Because the token names also name the database folders, the database files and the wallet paths, an existing node finds its stored blocks and its wallet only after its data has been moved to the new names.
+
+Blockchain keeps the nameToken it receives in its constructor.
+
+# Reports of the rounds
+
+MineBlock no longer reports a round skipped because no peer of the parent network is connected, because the network panel of the GUI shows the peers.
+
+A round skipped because no anchor was sent reports "too few funds for the anchor fee" with FeeAnchor, a wording that fits a parent that keeps its funds in wallet outputs, such as Bitcoin, as well as a parent that keeps them in an account balance, such as BToken.
+
+The texts of MineBlock that name Bitcoin, the skip message "the Bitcoin blocks are not at the Bitcoin header tip." and the round messages with "Bitcoin round", name the parent through the token name of the parent chain, because a user of the GUI knows the parent by its token name and not as the parent.
+
+# Snapshot and GUI
+
+The Miner's snapshot adds the entry "nameTokenParent" with the token name of the parent chain, and the entry "secondsAgeTipBitcoin" becomes "secondsAgeTipParent". HintSync of the GUI's Miner reads both entries and builds its texts, such as "the Bitcoin blocks are not at the Bitcoin header tip.", from the token name of the parent chain instead of naming Bitcoin in the code.
+
+HintSync no longer judges from the age of the parent's header tip whether the node is probably not synced. Instead the GUI shows the age of the parent's header tip, and the user judges it.
+
+Because MineBlock skips a round without a peer of the parent network silently, StateRoundLast would keep the text of the previous round, and the GUI would show anchors as sent while mining stands still. The Miner's snapshot therefore adds the entry "isPeerConnected" from IsPeerConnected of the parent network, and HintSync warns when no peer of the parent network is connected, as it warns today when "isBlockTipAtHeaderTip" is false.
+
+# Construction
+
+Node builds AnchorerBitcoin with BlockchainBitcoin, NetworkBitcoin and the LiteDatabase of BlockchainBitcoin, and passes it to the Miner together with BlockchainBToken, BlockchainBitcoin and NetworkBitcoin. The Miner no longer takes the LiteDatabase of the parent chain. The order of the subscriptions to the parent chain stays as today: the Miner subscribes to OnBlockInserted of the parent chain after BlockchainBToken, because Node builds the Miner after both chains.</Description><Subplans><Subplan><Number>3</Number><Name>Generalize reports</Name><Description>MineBlock and HintSync name the parent token.</Description><Implementation><Name>Generalize reports</Name><Solution># Scope
+
+The step changes Miner.cs of BTokenCore and, in BTokenGUI, Models\Miner.cs and Views\ChainView.axaml. The first item changes only texts of MineBlock and leaves the snapshot alone. The second item changes the snapshot entries of the Miner and their reader HintSync together, because Update of the GUI's Miner reads "secondsAgeTipBitcoin" with GetProperty, which throws once the entry is renamed.
+
+# Round reports
+
+MineBlock names the parent through BlockchainParent.NameToken, which step 1 renamed to "Bitcoin". The skip message becomes "the " + NameToken + " blocks are not at the " + NameToken + " header tip.", and the three round messages say NameToken + " round" instead of "Bitcoin round".
+
+When NetworkParent.IsPeerConnected() is false, MineBlock returns without calling ReportRound, so StateRoundLast keeps its text.
+
+When no anchor was sent, the skip message becomes "too few funds for the anchor fee " + FeeAnchor + ".", instead of naming a Bitcoin wallet output.
+
+# Sync hint
+
+GetSnapshotState of the Miner adds "nameTokenParent" with BlockchainParent.NameToken and "isPeerConnected" with NetworkParent.IsPeerConnected(), and renames "secondsAgeTipBitcoin" to "secondsAgeTipParent", whose value stays BlockchainParent.GetSecondsAgeHeader(BlockchainParent.GetHeightHeaderTip()).
+
+Update of the GUI's Miner reads "nameTokenParent" into a local nameTokenParent. HintSync keeps its order of checks without the check of the age: "Probably not synced: the accounts are not at the tip." when isAccountsAtTip is false, then "Probably not synced: the " + nameTokenParent + " blocks are not at the " + nameTokenParent + " header tip." when "isBlockTipAtHeaderTip" is false, then the new "Probably not synced: no " + nameTokenParent + " peer is connected." when "isPeerConnected" is false, and otherwise "Probably synced.".
+
+The age leaves HintSync: the GUI's Miner gets the new observable property AgeHeaderTipParent of type string, which Update sets to "The " + nameTokenParent + " header tip is " + minutes + " minutes old.", with the minutes from "secondsAgeTipParent" divided by 60 as today. ChainView.axaml shows it in a new SelectableTextBlock bound to AgeHeaderTipParent with TextWrapping Wrap, right below the StackPanel with the buttons Start and Stop and HintSync.</Solution><ImplementerItem>2</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Round reports</Name><Description>MineBlock names parent token, skips peerless silently.</Description><Committed>true</Committed><Status></Status></Item><Item><Number>2</Number><Name>Sync hint</Name><Description>HintSync reads parent token, peers and age.</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>2</Number><Name>Extract Anchorer</Name><Description>Miner hands anchors to Anchorer and AnchorerBitcoin.</Description><Implementation><Name>Extract Anchorer</Name><Solution># Scope
+
+The step changes BTokenCore: Miner.cs, Node.cs and the new file Bitcoin\AnchorerBitcoin.cs. The reports of MineBlock, the snapshot entries and the GUI stay as they are and belong to later steps. BTokenCore-Testbench is not part of the solution and is already out of date with the Miner, for example TestBlockchainBitcoin still reads OutputsOwnedStored of the chain, so it gets no change.
+
+# Findings
+
+The base classes already offer what a generic anchorer and Miner need: Network declares SendTX abstract and IsPeerConnected, Blockchain holds Wallet, Parser, GetHeight, IsBlockTipAtHeaderTip, GetSecondsAgeHeader, GetHeightHeaderTip, NameToken and the four events OnBlockInserted, OnBlockRolledBack, OnBlockInsertedInTransaction and OnBlockRolledBackInTransaction, and TX holds Hash, Fee, LockTime, TXRaw and TXOutputs. Only the inputs of an anchor, Inputs of TXBitcoin, are Bitcoin specific.
+
+# Anchorer
+
+Miner gets the nested class internal abstract class Anchorer. Its constructor takes Blockchain blockchainParent, Network networkParent and LiteDatabase liteDatabase, keeps the first two in the protected fields BlockchainParent and NetworkParent, opens the protected collection AnchorsStored on "anchors", and subscribes InsertBlockParent to OnBlockInsertedInTransaction and RollBackBlockParent to OnBlockRolledBackInTransaction of the parent chain. The constants NAME_FIELD_TX_RAW, NAME_FIELD_FEE, NAME_FIELD_HEIGHT_CONFIRMED and NAME_FIELD_TIME_SENT move from the Miner into Anchorer.
+
+Anchorer takes over unchanged, apart from the type TX instead of TXBitcoin: ParseAnchor through BlockchainParent.Parser, InsertAnchor and LoadAnchorsUnconfirmed as protected methods, and CountAnchorsMissed as internal method, which counts the unconfirmed anchors sent until timeSentLatest for which the abstract IsAnchorMissed(TX anchor) holds.
+
+InsertBlockParent first calls the abstract InsertBlockParentFunds(Block block), then confirms every unconfirmed anchor for which the abstract IsAnchorConfirmed(TX anchor, int height) holds, writing the console line with "at " + BlockchainParent.NameToken + " height" instead of "at Bitcoin height", and finally deletes the anchors confirmed between 1 and height - BITCOIN_REORG_MARGIN. RollBackBlockParent first calls the abstract RollBackBlockParentFunds(Block block), then reopens the anchors confirmed at or above the rolled-back height. This keeps today's order, in which the outputs change before the anchors are confirmed, and the unconfirmed anchors are deleted before the confirmed ones are reopened.
+
+The further abstract members are internal: TryCreateTXAnchor(TXOutputTokenAnchor tokenAnchor, long feeAnchor, long budget), GetCostAnchor(long feeAnchor), GetFunds(), and the fee bounds GetFeeAnchorMin(), GetStepFeeRaise() and GetStepFeeDecrease(). TryCreateTXAnchor takes the budget, because it computes countOutputsSmallMissing from Budget of the Miner.
+
+# AnchorerBitcoin
+
+The new file Bitcoin\AnchorerBitcoin.cs holds partial class BlockchainBitcoin with the nested internal class AnchorerBitcoin : Miner.Anchorer, so TXBitcoin and TXInputBitcoin need no using alias there. Its constructor takes BlockchainBitcoin, NetworkBitcoin and LiteDatabase, passes them to the base constructor and opens OutputsOwnedStored on "outputsOwned". It uses only base members of the parent chain and network through BlockchainParent and NetworkParent: Wallet, Parser, GetHeight and SendTX.
+
+AnchorerBitcoin takes over from the Miner the constants LENGTH_P2PKH_INPUT, LENGTH_P2PKH_OUTPUT, LENGTH_TX_OVERHEAD, LENGTH_OUTPUT_OVERHEAD, LENGTH_ANCHOR, FEE_PER_BYTE_INCREMENTAL_RELAY, FEE_SURCHARGE_REPLACEMENT_ANCHOR, VALUE_DUST_P2PKH, COUNT_INPUTS_MAX, FEE_PER_BYTE_RAISE_ANCHOR and FEE_PER_BYTE_DECREASE_ANCHOR, the nested class TXOutputOwned, and FindAnchorReplaced, GetLengthAnchor, GetFeeAnchor, AddOutputsChange, GetCostAnchor and TryCreateTXAnchor unchanged, apart from Budget becoming the argument budget and LoadAnchorsUnconfirmed being cast to TXBitcoin with Cast.
+
+InsertBlockParentFunds holds the output part of InsertBlockParent with the deletion of the outputs spent up to height - BITCOIN_REORG_MARGIN. IsAnchorConfirmed holds today's criterion that an input of the anchor spends an own output with HeightSpent equal to the height. RollBackBlockParentFunds holds today's RollBackBlockParent up to the reset of HeightSpent, including the deletion of the unconfirmed anchors that spend an output created at the rolled-back height. IsAnchorMissed holds the criterion that LockTime lies below BlockchainParent.GetHeight(). GetFunds keeps today's sum of the unspent own outputs minus the fees of the unconfirmed anchors. GetFeeAnchorMin returns FEE_SURCHARGE_REPLACEMENT_ANCHOR, GetStepFeeRaise returns (long)(FEE_PER_BYTE_RAISE_ANCHOR * LENGTH_ANCHOR), and GetStepFeeDecrease returns Math.Max(1, (long)(FEE_PER_BYTE_DECREASE_ANCHOR * LENGTH_ANCHOR)).
+
+# Miner
+
+The Miner gets the field Anchorer Anchorer and loses OutputsOwnedStored, AnchorsStored, the Bitcoin constants, the subscriptions to the two in-transaction events and the using aliases. StartMining checks the budget against and starts FeeAnchor at Anchorer.GetFeeAnchorMin(). HandleParentTip raises FeeAnchor by Anchorer.GetStepFeeRaise(), lowers it by Anchorer.GetStepFeeDecrease() down to Anchorer.GetFeeAnchorMin(), and counts missed anchors through Anchorer.CountAnchorsMissed. RunTimer uses Anchorer.GetCostAnchor, TryAnchorBlock calls Anchorer.TryCreateTXAnchor(anchorToken, fee, Budget), and the snapshot reads Anchorer.GetFunds().
+
+# Generic parent
+
+In the second item the Miner's fields BlockchainParent and NetworkParent become Blockchain and Network, and its constructor takes BlockchainBToken blockchain, Blockchain blockchainParent, Network networkParent and Anchorer anchorer, without the LiteDatabase of the parent chain. After the first item, the Miner uses only base members of both, so only the declarations change.
+
+# Construction
+
+Node builds AnchorerBitcoin with BlockchainBitcoin, NetworkBitcoin and liteDatabaseBitcoin right before the Miner and passes it to the Miner. Because nothing else subscribes to the in-transaction events of BlockchainBitcoin and Node still builds the Miner after BlockchainBToken, the order of all subscriptions to the parent chain stays as today. In the first item, the Miner's constructor already takes the Anchorer instead of the LiteDatabase, while BlockchainParent and NetworkParent keep their Bitcoin types.</Solution><ImplementerItem>2</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Extract Anchorer</Name><Description>Anchor code moves into Anchorer and AnchorerBitcoin.</Description><Committed>true</Committed><Status></Status></Item><Item><Number>2</Number><Name>Generic parent</Name><Description>Miner holds parent as Blockchain and Network.</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>1</Number><Name>Extend Blockchain</Name><Description>Blockchain gains GetSecondsAgeHeader and user-facing token names.</Description><Implementation><Name>Extend Blockchain</Name><Solution># Scope
+
+The step changes BTokenCore only: Token\Blockchain.cs, Bitcoin\BlockchainBitcoin.cs, BToken\BlockchainBToken.cs, Miner.cs and Node.cs. The GUI keeps reading the snapshot entry "secondsAgeTipBitcoin", which a later step renames. BTokenCore-Testbench is not part of the solution and refers to BlockchainBitcoin.NAME_TOKEN only by name, so the renamed value needs no change there.
+
+# Age by height
+
+Blockchain declares the abstract method GetSecondsAgeHeader(int height), which returns the age in seconds of the header at that height on the chain of the header tip. Blockchain also gets GetHeightHeaderTip, which returns ChainRoot.HeaderTip.Height, because GetHeight returns the height of HeaderTipBlockchain and the Miner needs the height of the header tip from outside the chain, where ChainRoot is not accessible.
+
+BlockchainBitcoin replaces GetSecondsAgeHeaderTip by the override of GetSecondsAgeHeader: it takes the header ChainRoot.HeaderTip.GetHeaderAncestor(height) and subtracts its UnixTimeSeconds, cast to HeaderBitcoin, from the current unix time.
+
+BlockchainBToken overrides GetSecondsAgeHeader through its field BlockchainParent. It takes the header ChainRoot.HeaderTip.GetHeaderAncestor(height) and walks over HeaderPrevious to the first header whose HeaderParent is set, because only anchored headers carry the parent header that anchors them. The walk ends at the latest at the root header, whose HeaderParent the constructor of Blockchain sets to the root header of the parent chain. It returns BlockchainParent.GetSecondsAgeHeader(header.HeaderParent.Height), the age of the parent header that anchors the BToken header, not the age of the parent's tip, so that a stalled BToken chain does not look fresh.
+
+The snapshot of the Miner fills "secondsAgeTipBitcoin" with BlockchainParent.GetSecondsAgeHeader(BlockchainParent.GetHeightHeaderTip()), which yields the same value as today.
+
+# Token names
+
+BlockchainBitcoin.NAME_TOKEN changes from "TokenBitcoin" to "Bitcoin", and NAME_TOKEN_BTOKEN in the constructor of Node from "TokenBToken" to "BToken". Blockchain stores the nameToken of its constructor in the new field NameToken, next to SizeBlockMax, so that later steps name the parent through it.
+
+The token names also name the database folder and file, which OpenDatabase of Node creates as the folder nameToken and the file nameToken + "Network.db", and the wallet path "Wallet" + nameToken + "/wallet" in the constructor of Blockchain. An existing node therefore finds its data only after its folders TokenBitcoin, TokenBToken, WalletTokenBitcoin and WalletTokenBToken and the files TokenBitcoinNetwork.db and TokenBTokenNetwork.db in the node's working directory are renamed to the new token names. The code does no such migration.</Solution><ImplementerItem>2</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Age by height</Name><Description>GetSecondsAgeHeader with height replaces GetSecondsAgeHeaderTip.</Description><Committed>true</Committed><Status></Status></Item><Item><Number>2</Number><Name>Token names</Name><Description>Rename token names, Blockchain keeps NameToken.</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan></Subplans></Plan>

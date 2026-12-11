@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Show block headers in Chain panel</Name><Repository>C:\Users\reto\source\repos\BTokenGUI; C:\Users\reto\source\repos\BTokenCore</Repository><Description># Goal
+The Chain panel, ChainView, shows the newest blocks of each blockchain in the same structure as NetworksView shows the peers of each network: one section per blockchain, and in it one Expander per block. The Expander header of a block names the block, and the expanded block shows the whole state of its Header, such as Hash, Height, HashPrevious, MerkleRoot and Nonce, together with the fields of the Header subclasses HeaderBitcoin and HeaderBToken.
+
+# Node
+GetSnapshotState of Blockchain in BTokenCore, which the RPC method getBlockchains calls, returns per block the whole state of its Header instead of only height and hash.
+
+# Timestamp and parent height
+A Bitcoin block shows, besides unixTimeSeconds, the field timestamp with unixTimeSeconds in a human readable format. BTokenGUI derives timestamp from unixTimeSeconds, so BTokenCore needs no change for it.
+
+HeaderBToken carries no time, so a BToken block shows instead the height of its HeaderParent, the Bitcoin block that anchors it. BTokenGUI cannot derive that height, so GetSnapshotState of HeaderBToken in BTokenCore exports it.
+
+GetSnapshotState of Blockchain walks back from HeaderTipBlockchain, and every BToken block there is anchored: HandleBlockParentInserted sets HeaderParent when a Bitcoin block anchors a BToken block, and RollBackUnanchored removes unanchored blocks at startup. So HeaderParent is never null there, and the export gets no null guard.
+
+# Scope
+The count of TXs per block stays out of this plan, because no Header knows its TX count: BTokenCore would have to load each block or store the count in Header. A later plan might add the TX count and make the TXs of a block clickable to explore them.
+
+A later miner panel will show the blocks the node mined that wait in BlocksStoredAwaitingAnchor for their anchor. Those blocks have no HeaderParent yet and reach BTokenGUI through a snapshot of their own, so that plan handles the missing parent height.</Description><Subplans><Subplan><Number>4</Number><Name>Show timestamp</Name><Description>Bitcoin blocks show unixTimeSeconds human readable</Description><Implementation><Name>Show timestamp</Name><Solution># Timestamp
+The constructor of Block in Models/Blockchain.cs of BTokenGUI builds Fields from every property of the block's JSON object. Where that property is unixTimeSeconds, it adds directly after it the Field timestamp, so both stand next to each other in the expanded block.
+
+The value of timestamp is DateTimeOffset.FromUnixTimeSeconds of unixTimeSeconds, converted to local time and formatted with G, the same local time and format with which NetworksView shows TimeConnected of a peer.
+
+# Scope
+A BToken block has no unixTimeSeconds and so gets no timestamp. Its heightParent already appears through Fields, so ChainView, MainViewModel and BTokenCore need no change.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Timestamp field</Name><Description>Block adds timestamp after unixTimeSeconds in Fields</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>3</Number><Name>Export heightParent</Name><Description>HeaderBToken snapshot exports its HeaderParent's height</Description><Implementation><Name>Export heightParent</Name><Solution># Export
+GetSnapshotState of HeaderBToken in BTokenCore adds the field heightParent with HeaderParent.Height to the dictionary, next to hashAccounts and hashAnchors. The name heightParent follows HeaderParent and the lower camel case keys of the snapshot.
+
+HeaderParent is read without a null check, because every BToken block that GetSnapshotState of Blockchain reaches from HeaderTipBlockchain is anchored.
+
+# GUI
+BTokenGUI needs no change: Block takes every property of the block's JSON object into Fields, so heightParent appears in the expanded BToken block on its own.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Parent height</Name><Description>HeaderBToken snapshot adds heightParent from HeaderParent</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>2</Number><Name>Show blocks</Name><Description>ChainView shows expandable blocks with Header state</Description><Implementation><Name>Show blocks</Name><Solution># Model
+BTokenGUI gets the model Blockchain in Models, built like Network with its nested Peer. Blockchain has Name and the ObservableCollection Blocks, and its nested class Block has Hash, Height and Fields, a list of the record Field with Name and Value.
+
+Block takes every property of the block's JSON object from getBlockchains into Fields, by enumerating the object. So Block needs no knowledge of HeaderBitcoin or HeaderBToken, and a field that BTokenCore adds to GetSnapshotState of a Header later appears in the GUI without a change.
+
+Blockchain.Update removes the blocks whose hash is no longer in the JSON array and inserts each new block at its index in the array, so Blocks stays ordered newest first as getBlockchains delivers them. A block's Header state never changes, so a known block is kept unchanged and keeps its Expander open across polls.
+
+# View model
+MainViewModel replaces BlocksNewest and the string it builds with the ObservableCollection Blockchains, updated in PollNode on the UI thread in the same way as Networks.
+
+# View
+ChainView repeats the structure of NetworksView: a DockPanel with the title Chain, a ScrollViewer, and an ItemsControl over Blockchains, with one Border per blockchain holding its Name and an ItemsControl over Blocks. Each block is an Expander whose header shows Height and the shortened Hash, the first and last eight characters as BlocksNewest shows them today. The expanded block lists its Fields as name and value in a Grid, one row per field.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Block expanders</Name><Description>ChainView lists blocks as Expanders like peers</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>1</Number><Name>Expose headers</Name><Description>getBlockchains returns each block's whole Header state</Description><Implementation><Name>Expose headers</Name><Solution># Header snapshot
+Header in BTokenCore gets the method internal virtual Dictionary of string and object GetSnapshotState, named like the existing GetSnapshotState methods of Network, DOSMonitor and Blockchain. It returns the fields of Header: hash, version, hashPrevious, merkleRoot, nonce, height and workAccumulated.
+
+The hashes hash, hashPrevious and merkleRoot are written with ToHexString, as Blockchain writes hash today. WorkAccumulated is a BigInteger and is written with ToString, because System.Text.Json does not serialize BigInteger as a number.
+
+GetSnapshotState of Blockchain adds header.GetSnapshotState() per block instead of building its own dictionary of height and hash. The keys height and hash stay unchanged, so MainViewModel of BTokenGUI keeps working without a change.
+
+# Subclass snapshots
+HeaderBitcoin and HeaderBToken override GetSnapshotState, call the base method and add their own fields to its dictionary. HeaderBitcoin adds nBits and unixTimeSeconds, HeaderBToken adds hashAccounts and hashAnchors, both written with ToHexString.
+
+# Excluded fields
+The references HeaderPrevious, HeaderNext and HeaderParent point to other headers and are no state of the header itself. AnchorsWinner holds the winning anchors derived from the TXs of the block and stays out like the TX count.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Header snapshot</Name><Description>Blockchain snapshot returns every Header base field</Description><Committed>true</Committed><Status></Status></Item><Item><Number>2</Number><Name>Subclass snapshots</Name><Description>HeaderBitcoin and HeaderBToken add their fields</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan></Subplans></Plan>

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Prove the fair lottery</Name><Repository>C:\Users\reto\source\repos\BTokenCore-Testbench</Repository><Description># Goal
+The website's claim "Fair lottery" is still marked as planned: a miner's chance to win a block equals the miner's share of the anchors competing for it. The plan replaces this assumption by a Lean theorem about drawAnchorsWinner, resting on one axiom about SHA256.
+
+# Axiom
+SHA256 behaves as a random oracle: it maps every input to an independent, uniformly random score, and different inputs never get equal scores. Excluding equal scores in the axiom spares the theorem the tie case, which bears no practical information.
+
+# Theorem
+A miner wins a Bitcoin block's lottery with a chance equal to the miner's share of its competing anchors. Two anchors referencing the same block have the same input and so the same score, so the theorem counts them as one anchor; this matches reality, since a miner anchoring the same block twice only wastes a fee.
+
+# Website
+Once the theorem is proven, the claim "Fair lottery" on the website names the axiom as its only assumption and does not mention ties.</Description><Steps><Step><Number>1</Number><Name>Prove lottery</Name><Description>Prove the fair lottery from a SHA256 random-oracle axiom</Description><Committed>true</Committed><Implementation><Name>Prove lottery</Name><Solution># Location
+The step adds the new file Lean\BTokenProofs\Lottery.lean of the Testbench repository. It imports Mathlib and BTokenModel.Proofs.ForkChoice, which holds winnerStep and drawAnchorsWinner_eq, the fold form of drawAnchorsWinner. The library BTokenProofs picks the file up by its globs, so lakefile.lean stays unchanged. The proof contains no sorry and no new declaration with the keyword axiom; lake build in the folder Lean must succeed.
+
+# Axiom as probability model
+A random oracle is no property of one fixed function, so the axiom that SHA256 behaves as a random oracle takes the form of the probability model that defines the chance. Within one Bitcoin block's lottery for one iDToken, the input of an anchor is hashBlockBitcoin ++ hashBlockReferenced ++ hashBlockPreviousReferenced, as in drawAnchorsWinner. The competing inputs are the distinct inputs of the anchors carrying that iDToken. The model assigns each competing input a 32-byte score, different inputs never sharing a score, and every such injective assignment is equally likely; sha256 maps every competing input to its score and is arbitrary elsewhere. The chance of an event is the number of injective assignments under which it happens, divided by the number of all injective assignments.
+
+# Lemma on drawAnchorsWinner
+When sha256 gives the competing inputs pairwise different 32-byte scores, the winner that drawAnchorsWinner returns for the iDToken is an anchor whose input has the smallest score under isLessThan. This needs isLessThan to be a strict total order on byte arrays of equal length, analogous to isLessThan_of_index in Determinism.lean, which covers hash160 length. Anchors with the same input share one score, and whichever of them wins, its input is the same.
+
+# Theorem
+A miner is given as a set of inputs, the blocks the miner references. Its share is the number of competing inputs in that set divided by the number of all competing inputs, so two anchors with the same input count as one. The theorem states that, if at least one anchor competes, the chance that the winner for the iDToken has an input in the miner's set equals the miner's share. The proof shows by symmetry of the injective assignments that each competing input holds the smallest score equally often, and combines this with the lemma on drawAnchorsWinner.
+
+# Item Prove lottery
+Writes Lottery.lean with the probability model, the lemma on drawAnchorsWinner, the order lemma on isLessThan and the theorem, all in one item because the theorem builds on the lemmas. Names follow the existing proofs, in full words such as probabilityAttacker.</Solution><Items><Item><Number>1</Number><Name>Prove lottery</Name><Description>Prove each miner's winning chance equals its competing anchor share</Description><Status>finished</Status></Item></Items></Implementation></Step></Steps></Plan>

@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Build Anchors in the Anchorer</Name><Description># Goal
+The mining view builds anchor TXs where BTokenCore builds them, inside the Bitcoin anchorer, and shows an anchor replacement as the new anchor TX growing out of the anchor TX it replaces.
+
+# Anchor creation in BTokenCore
+Miner.TryAnchorBlock builds the candidate BToken block and only the TXOutputTokenAnchor that references it, and hands that output to AnchorerBitcoin.TryCreateTXAnchor, which chooses own Bitcoin outputs as inputs, adds the token anchor output and change outputs, and builds the anchor TX. For a replacement, TryCreateTXAnchor reuses the inputs of the replaced anchor, adds inputs where the fee needs them, and deletes the replaced anchor.
+
+# Token anchor chip from the miner
+The miner still forges the BToken block from the TXs of the TX pool, but instead of a finished anchor neutron it emits the block's token anchor output as a chip, since in the GUI a chip stands for an output. The chip flies from the miner into the anchorer tank. The Bitcoin chips that the anchor spends no longer fly into the miner; they stay in the anchorer tank.
+
+# Plasma in the miner
+Since the miner still creates the candidate block and its token anchor output, the miner's plasma and flash play while the token anchor chip forms in the miner, as they did when the Bitcoin chips entered it.
+
+# Reaction in the anchorer tank
+In the anchorer tank, the token anchor chip reacts with the Bitcoin chips the anchor TX spends, and the anchor's neutron, in its anchor color, is the product. The winning anchor's trophy chip in its Bitcoin block then stands for this same token anchor output.
+
+# Replacement
+The GUI recognizes a replacement by an input that the new anchor TX shares with an anchor TX that disappeared from the anchorer tank. The replaced anchor's neutron stays in the anchorer tank until the new anchor forms and then fuses into it, together with the token anchor chip and any added Bitcoin chips, so the replacement happens entirely in the anchorer, as in BTokenCore.</Description><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Steps><Step><Number>3</Number><Name>Miner plasma</Name><Description>Miner plasma plays while the token anchor chip forms</Description><Committed>true</Committed><Implementation><Name>Miner plasma</Name><Repository></Repository><Solution># Current behaviour
+MiningView.CycleNeutrons heats the miner's plasma with AnimatePlasma, plays the flash of PanelFlash at the miner together with AnimateGlow on the flight's container, which needs a path with the class flash, and cools the plasma again; IsCyclingNeutrons keeps two cycles from overlapping. Only the inflow branch of StartFlight calls it, for a Bitcoin chip that flies into the miner. Since the step "Tank reaction" no Bitcoin chip flies into the miner, so the plasma and flash never play, and the outflow of a new anchor materializes its token anchor chip of TemplateAnchor at the miner with Convert and isProduct true.
+
+# Plasma at the token anchor chip
+The outflow of a new anchor in StartFlight starts CycleNeutrons while its token anchor chip materializes at the miner, so the plasma and the flash at the miner play while the miner creates the candidate block's token anchor output. Since the chip of TemplateAnchor has no path with the class flash, CycleNeutrons plays the flash of PanelFlash only and no longer calls AnimateGlow on a container; it takes no container then, and AnimateGlow goes if nothing else calls it.
+
+# Dead inflow code
+With the plasma moved, the inflow of a Bitcoin chip into the miner has no case left: isInflow in StartFlight, its route to the miner, its Convert with isProduct false and the inflow part of TraceRouteDuct. They are removed after checking with the LSP tool that no other caller or case reaches them.
+
+# Unchanged
+BTokenCore, the flight of the token anchor chip through the duct, the reaction in the anchorer tank and the fusion of a replaced anchor are not changed.</Solution><Items><Item><Number>1</Number><Name>Miner plasma</Name><Description>Plasma and flash play while token chip forms in miner</Description><Status>finished</Status></Item></Items></Implementation></Step><Step><Number>2</Number><Name>Tank reaction</Name><Description>Miner sends token chip, which reacts with chips in tank</Description><Committed>true</Committed><Implementation><Name>Tank reaction</Name><Repository></Repository><Solution># Current behaviour
+In Blockchain.Update, PlaceChips runs before Tank.PlaceAnchors. PlaceChips collects every input of the snapshot's anchors in outputsConsumed and sends each Bitcoin chip of Tank.Chips that such an input spends with Send and no destination, so MiningView.StartFlight treats it as inflow: the chip flies from the anchorer tank back through the duct of PortHatch and BlocksMinedAwaitingAnchor into the miner, where Convert with isProduct false dissolves it. PlaceAnchors moves a new anchor with Chain.Move from no origin into AnchorTXsUnconfirmed, so StartFlight treats it as outflow: Convert with isProduct true materializes its neutron at the miner, and the neutron flies through the duct to its place in the anchorer tank. The fusion of a replaced anchor, added by the step "Fuse replacements", runs when that flight reaches the new anchor's place.
+
+# Token anchor chip
+On outflow, the new anchor materializes at the miner as its token anchor chip, the chip of TemplateAnchor in its anchor color, which in the GUI stands for the TXOutputTokenAnchor that Miner.TryAnchorBlock builds. The chip flies through the duct to the new anchor's place in the anchorer tank as the neutron does today.
+
+# Bitcoin chips stay in the tank
+A Bitcoin chip that a new anchor spends no longer flies into the miner. PlaceChips knows from the snapshot's anchors which anchor spends which chip, through the anchor's inputs, matched by tXIDOutput and indexOutput. Such a chip flies inside the anchorer tank from its place to the place of the anchor that spends it, timed to arrive together with the token anchor chip, for example by waiting on the anchor's existing Arrival or a comparable signal, since PlaceChips runs before PlaceAnchors and the anchor's control exists only once PlaceAnchors has placed it.
+
+# Reaction
+When the token anchor chip reaches its place in the anchorer tank, the reaction runs there: the arriving Bitcoin chips dissolve into it, and the token anchor chip turns into the anchor's neutron of TemplateNeutronAnchor, reusing Convert and AnimateCondensation, the same animations that today dissolve the inputs and materialize the product in the miner. The fusion of a replaced anchor runs at this reaction, so the replaced neutron, the token anchor chip and any added Bitcoin chips all merge into the new neutron. Blockchain.Land of the new anchor follows as today.
+
+# Unchanged
+BTokenCore, the forging of the BToken block in the miner, the flight of a confirmed anchor up the cable into its Bitcoin block and the trophy chip of a winning anchor are not changed.</Solution><Items><Item><Number>1</Number><Name>Anchor reaction</Name><Description>Token chip flies to tank, reacts with Bitcoin chips there</Description><Status>finished</Status></Item></Items></Implementation></Step><Step><Number>1</Number><Name>Fuse replacements</Name><Description>Replaced anchor neutron fuses into its replacement in the tank</Description><Committed>true</Committed><Implementation><Name>Fuse replacements</Name><Repository></Repository><Solution># Current behaviour
+Blockchain.Update calls AnchorerBitcoin.FindPlacesAnchor and then Tank.PlaceAnchors with the anchors of the snapshot of the Anchorer. PlaceAnchors moves a new anchor with Chain.Move from no origin into AnchorTXsUnconfirmed, so MiningView.StartFlight converts it at the miner and flies it through the duct to its place in the anchorer tank, and it removes every anchor of placesAnchor that the snapshot no longer holds from its place, so a replaced anchor's neutron vanishes at once. Each anchor's TX holds its inputs in TX.Inputs, whose fields tXIDOutput and indexOutput name the spent output, as TXBitcoin.GetSnapshotState of BTokenCore writes them.
+
+# Recognizing a replacement
+Anchor gets the property AnchorReplaced, the anchor it replaces. After its loop over the snapshot, PlaceAnchors looks, for each anchor that disappeared from AnchorTXsUnconfirmed, for an anchor new in this snapshot whose TX.Inputs share an input, matched by tXIDOutput and indexOutput, with the disappeared anchor's inputs. When it finds one, it sets the new anchor's AnchorReplaced to the disappeared anchor and leaves the disappeared anchor in AnchorTXsUnconfirmed instead of removing it. A disappeared anchor without such a successor, such as one evicted by a conflicting TX or confirmed elsewhere, is removed as today. While an anchor in the tank refers to a replaced anchor through AnchorReplaced, later snapshots leave the replaced anchor in place too, so it is not removed before the fusion.
+
+# Fusion
+When the new anchor's flight in StartFlight reaches its place in the anchorer tank, the replaced anchor's neutron moves from its place in the tank to the new anchor's neutron and dissolves into it, through the existing AnimateCondensation with isDissolving, so the new anchor visibly grows out of the old one. Then Blockchain.Land of the new anchor removes the replaced anchor from AnchorTXsUnconfirmed and clears AnchorReplaced. The move uses a render transform on the replaced anchor's container, found through FindControl, since the swirl of the anchorer tank positions that container.
+
+# Unchanged
+The flight of a new anchor from the miner into the anchorer tank, the flight of a confirmed anchor into its Bitcoin block and BTokenCore are not changed.</Solution><Items><Item><Number>1</Number><Name>Replacement fusion</Name><Description>Replaced anchor waits in tank and fuses into its replacement</Description><Status>finished</Status></Item></Items></Implementation></Step></Steps></Plan>

@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Show Miner revenue before withdrawal</Name><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Description># Goal
+Before Reto withdraws the miner's revenue into the GUI wallet, the GUI shows how much revenue the miner holds, so that Reto can decide whether a withdrawal is sensible.
+
+# GUI
+The button "Withdraw Miner revenue" moves from the wallet view to the Miner panel of the BToken chain in ChainView, because it acts on the miner. It still pays the revenue to the GUI wallet's address.
+
+Clicking "Withdraw Miner revenue" opens a form like the one of "Withdraw bitcoin". The form shows the miner's revenue and the GUI wallet's address and takes the fee per payment. The fee field therefore lives in that form, not in the Miner panel.
+
+The Miner panel shows the miner's revenue permanently, next to the funds, without a button of its own.
+
+# BTokenCore
+Miner.GetSnapshotState reports the miner's revenue next to the funds: the sum of the balances of all accounts of the miner's keys. It reports only the total value, without the number of payments, because each miner account typically holds a full block reward, next to which the fee of each payment is small.
+
+The miner holds at least one key per account segment, so at least 2048 keys, and one computation of the revenue costs at least 2048 account lookups. The miner therefore caches its revenue: a tip change or a withdrawal only marks the cache stale, and the next poll of getSnapshotState recomputes it. So the lookups run about once per block, and while the node catches up at most once per second. After a restart the cache starts empty, so the first poll computes the revenue of all previously mined blocks, since the miner's Wallet reloads its keys from its file.
+
+While the accounts synchronize, the revenue is unknown, and the GUI shows it as such.
+
+# Rejected ideas
+Loading the miner's keys into the GUI wallet instead of withdrawing was dropped, because Wallet holds only one key and would need a rework to handle many accounts.
+
+A button "Show Miner revenue" with a new RPCServer request getRevenueMiner was dropped in favour of the permanent display.
+
+Recomputing the revenue at every poll was dropped, because it would cost at least 2048 account lookups per second under the BToken blockchain lock.</Description><Subplans><Subplan><Number>3</Number><Name>Add form</Name><Description>Open form for miner revenue withdrawal</Description><Implementation><Name>Add form</Name><Solution># Current mechanism
+The form "Withdraw bitcoin" is the overlay in WithdrawalView.axaml, which MainWindow.axaml and MainViewMobile.axaml both include. It is visible while MainViewModel.MinerWithdrawal is not null; OpenWithdrawal sets it after Miner.ClearErrors, CancelWithdrawal and a successful WithdrawBitcoin set it to null, and a failed WithdrawBitcoin writes into Miner.ErrorWithdrawal, which the form shows.
+
+Today the Miner panel in ChainView.axaml has a row "Fee per payment" bound to Miner.FeeRevenue and the button "Withdraw Miner revenue", which calls MainViewModel.WithdrawRevenueMiner(miner) directly.
+
+# ViewModel
+MainViewModel gets an observable property MinerWithdrawalRevenue of type Blockchain.Miner and a command OpenWithdrawalRevenue(Blockchain.Miner miner), which calls miner.ClearErrors and sets MinerWithdrawalRevenue, as OpenWithdrawal does. CancelWithdrawal sets both MinerWithdrawal and MinerWithdrawalRevenue to null, so both forms share one Cancel command.
+
+WithdrawRevenueMiner loses its parameter and works on MinerWithdrawalRevenue, like WithdrawBitcoin on MinerWithdrawal: it calls ClearErrors, sends withdrawRevenueMiner with Wallet.Address and FeeRevenue, and on success writes "The Miner sent ... payments of ... in total." into Miner.StateWithdrawalLast and sets MinerWithdrawalRevenue to null. On failure it writes the exception message into Miner.ErrorWithdrawal, so the form stays open and shows it.
+
+# View
+WithdrawalView.axaml wraps its overlay Grid in a Panel and gets a second overlay Grid of the same structure, visible while MinerWithdrawalRevenue is not null. It has the title "Withdraw Miner revenue", the read-only lines "Revenue: ..." bound to MinerWithdrawalRevenue.Revenue and "To address: ..." bound to Wallet.Address, the row "Fee per payment" with a NumericUpDown bound to FeeRevenue, styled like the fee row of the bitcoin form, the error line bound to MinerWithdrawalRevenue.ErrorWithdrawal, and the buttons Send, bound to WithdrawRevenueMinerCommand, and Cancel, bound to CancelWithdrawalCommand. The second overlay lives in the same file because a separate view would cost a new class and the inclusion in both main views.
+
+In ChainView.axaml the row "Fee per payment" is removed from the Miner panel, and the button "Withdraw Miner revenue" binds to OpenWithdrawalRevenueCommand with the Miner as CommandParameter, as "Withdraw bitcoin" binds to OpenWithdrawalCommand.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Add form</Name><Description>Open revenue withdrawal form from Miner panel</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>2</Number><Name>Move withdrawal</Name><Description>Move miner withdrawal button to Miner panel</Description><Implementation><Name>Move withdrawal</Name><Solution># Current mechanism
+Wallet.WithdrawRevenueMiner in BTokenGUI\Models\Wallet.cs sends the request withdrawRevenueMiner with Wallet.Address and Wallet.FeePayment, the fee of the wallet's payment form, and writes the result or the exception message into Wallet.StatePaymentLast. WalletView.axaml binds the button "Withdraw Miner revenue" to WithdrawRevenueMinerCommand.
+
+# Command
+The command moves to MainViewModel as WithdrawRevenueMiner(Blockchain.Miner miner), because it needs both the GUI wallet's address, MainViewModel.Wallet.Address, and the miner. ChainView.axaml binds it the way it binds OpenWithdrawalCommand: Command to the parent UserControl's MainViewModel and CommandParameter to the Miner. Wallet.WithdrawRevenueMiner is removed.
+
+The result "The Miner sent ... payments of ... in total." or the exception message goes into Miner.StateWithdrawalLast, which the Miner panel already shows below the withdrawal buttons, instead of Wallet.StatePaymentLast. The exceptions caught stay HttpRequestException, TaskCanceledException and InvalidOperationException. Miner.MarkErrors is not used, because it maps the RPC parameter "fee" to FeeWithdrawal, the bitcoin withdrawal's fee.
+
+# Fee
+The fee no longer comes from Wallet.FeePayment, which belongs to the wallet's payment form on another panel. Blockchain.Miner gets an observable property FeeRevenue of type decimal?, and the Miner panel gets a row "Fee per payment" with a NumericUpDown bound to it, styled like the budget row, next to the button. This is Claude's choice made while the Excel message was pending; the alternative is to keep using Wallet.FeePayment.
+
+# View
+In ChainView.axaml the button "Withdraw Miner revenue" and its fee row go into the Miner panel next to the button "Withdraw bitcoin", after the line "Revenue: ...". In WalletView.axaml the button is removed, so the StackPanel there holds only the button "Send".</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Move withdrawal</Name><Description>Move revenue withdrawal from Wallet to Miner panel</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>1</Number><Name>Show revenue</Name><Description>Show miner revenue permanently in Miner panel</Description><Implementation><Name>Show revenue</Name><Solution># BTokenCore
+Miner in BTokenCore\BToken\Miner.cs gets a field Revenue of type long?, which holds the sum of Blockchain.GetBalanceAccount over all keys of Wallet.GetHash160sKey. Null means the revenue is not computed yet or stale.
+
+Miner.GetSnapshotState recomputes Revenue only while it is null, with a sum that starts at 0 and so becomes null as soon as one lookup returns null, and reports it as the entry "revenue". RPCServer.GetSnapshotState already calls Miner.GetSnapshotState inside BlockchainBToken.RunLocked, so the lookups need no lock of their own.
+
+Revenue is set to null on every tip change, in the handlers of OnBlockInserted and OnBlockRolledBack that the Miner constructor already registers, and in CreateTXsRevenue, which WithdrawRevenueMiner calls. The handlers only mark the revenue stale; the next poll recomputes it. So the lookups run about once per block, and while the node catches up at most once per poll, one per second. After a restart Revenue starts as null, so the first poll computes it without the miner knowing about the restart.
+
+The miner holds at least one key per account segment, created by CreateKeysCoveringSegments, so at least COUNT_SEGMENTS keys, which is 2048. One recompute is therefore at least 2048 LiteDB lookups in Segment.LoadAccount under the BToken blockchain lock.
+
+# Account sync
+BlockchainBToken.GetBalanceAccount returns null while Synchronizer.IsAccountsAtTip is false, without a LiteDB lookup, so during an account sync the revenue is unknown, not incomplete as the plan's description says, and Revenue stays null and is retried cheaply at each poll. GetBalanceAccount reads the pending account of TXPool, so the recompute after a withdrawal already shows the remaining value.
+
+# GUI
+Blockchain.Miner in BTokenGUI\Models\Miner.cs gets an observable property Revenue of type string. Miner.Update sets it from the snapshot entry "revenue": the value as text, or "unknown while the accounts synchronize" when it is null, as MainViewModel does for Wallet.Balance.
+
+ChainView.axaml shows Revenue in the Miner panel right after the line with the funds, bound with the StringFormat "Revenue: {0}".</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Show revenue</Name><Description>Cache miner revenue, display in Miner panel</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan></Subplans></Plan>

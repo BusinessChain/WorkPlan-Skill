@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Widen inbound connections</Name><Description># Goal
+
+A reachable BToken node serves many more inbound peers, because most nodes, such as phones behind NAT, can only dial out.
+
+# Inbound connections
+
+BToken allows about 250 inbound connections instead of 32. Each peer costs about 1 MB of receive buffer, so 250 peers take about 260 MB.
+
+A node requests blocks, compact blocks and account segments on its own only from its outbound peers. Otherwise a reachable node that catches up would download from all its peers at once: every peer would stream the same compact blocks, every block request would be hedged across ever more peers, and every segment request allocates its full buffer, about 9 GB with 250 peers. With downloads from outbound peers only, a node's download parallelism stays as small as today's.
+
+A block that an inbound peer announces itself is still downloaded from that peer, because a miner behind NAT is only known to reachable nodes as an inbound peer, and its block would otherwise never spread. The DOS monitors of the announcements and blocks protect against an inbound peer that abuses this.
+
+# Uploads
+
+Uploads stay unbounded, and this is accepted: each served block that is new to the peer refunds that peer's request budget, so the uploads to syncing peers are not capped. An earlier design bounded uploads with upload slots, buffer pools and a slow pool, but each fix of a review brought new mechanisms and new problems, so it was dropped in favour of this simpler state.
+
+A compact-blocks message shrinks from at most 4 MB to at most the maximum block size of 1 MB plus the few bytes of its block count, on the uploader's side, which stops filling a batch at that size, and on the downloader's side, which allocates and accepts at most that payload. The few extra bytes keep a single compact block as large as a full block sendable. An upload therefore holds at most about 1 MB in memory, also while a slow peer reads it, so 250 syncing peers hold at most about 250 MB on top of their receive buffers, and no buffers are shared or pooled. A peer that reads deliberately slowly ties up only its own connection and its one message, and takes no memory away from honest peers. A syncing peer needs about four times as many requests, which costs one round trip per megabyte, small against the transfer time even on 2G. SendMessage writes the payload to the socket directly with its length, without copying it.
+
+Streaming compact blocks as one message per block, which would bound an upload to a single block without more requests, is deferred.
+
+Account segments stay as they are for now: a segment is built whole in memory.
+
+# Deferred
+
+Transfer deadlines stay as today: sending keeps its timeout of 20 minutes, receiving has none, and a peer that drips a payload survives until the pong timeout of about 20 minutes. Deadlines that grow with a payload's length, together with a setting for the number of parallel downloads, follow in a later plan. The rule of one inbound connection per IP address, which limits a reachable node to one phone per carrier-grade NAT address, also stays for now.
+
+A phone runs as a pure client, which a later plan introduces: it accepts no inbound connections and serves no data to its peers, so that roaming never runs up its user's internet bill. The only exception is a block the phone mined itself, which it announces and delivers, while it announces no block it only received.</Description><Repository>C:\Users\reto\source\repos\BTokenCore</Repository><Steps><Step><Number>3</Number><Name>Raise limit</Name><Description>Allow about 250 inbound connections instead of 32.</Description><Committed>true</Committed><Implementation><Name>Raise limit</Name><Repository></Repository><Solution># Context
+
+NetworkBToken sets CountMaxInboundConnections of its Configuration to 32. Network.StartPeerConnectorInbound evicts an inbound peer through EvictPeerInbound once that count is reached, and nothing else in the network code, such as the TcpListener in CommunicationTCP, limits the number of inbound connections. Each peer allocates a receive buffer of the maximum block size, about 1 MB, so 250 inbound peers take about 260 MB. The earlier steps keep downloads from inbound peers to the blocks they announce, and cap every upload at about one block size, so the higher count adds no download parallelism and bounds the memory of uploads.
+
+# Item Raise inbound
+
+NetworkBToken sets CountMaxInboundConnections to 250.</Solution><Items><Item><Number>1</Number><Name>Raise inbound</Name><Description>Set the maximum inbound connections of BToken to 250.</Description><Status>finished</Status></Item></Items></Implementation></Step><Step><Number>2</Number><Name>Cap batches</Name><Description>Shrink compact-blocks messages to one block size, sent without copying.</Description><Committed>true</Committed><Implementation><Name>Cap batches</Name><Repository></Repository><Solution># Context
+
+A compacts message today carries up to COUNT_MAX_BLOCKS_COMPACT compact blocks in at most SIZE_BUFFER_PAYLOAD, 4 MB, of BlocksCompactMessage. The uploader, ServeInventoryToken in GetDataMessageBToken, passes that size to BlockchainBToken.GetBlocksCompactSerialized, which stops adding compact blocks before the payload would exceed it, counting the bytes of the block count's VarInt. The downloader, RequestInventoryToken in BlockMessageBToken, allocates a fresh payload of LengthPayloadMax of the compacts message for every request, and ReceivePayloadNext in SocketTCP rejects a payload above that limit. SizeBlockMax of the Blockchain holds the maximum block size, which is SIZE_BLOCK_MAX of BlockchainBToken.
+
+# Item Cap compacts
+
+The constant SIZE_BUFFER_PAYLOAD of BlocksCompactMessage goes away. BlocksCompactMessage takes the maximum block size in its constructor, and PeerBToken passes SizeBlockMax of its BlockchainBToken. Its LengthPayloadMax becomes that size plus the length of the VarInt of COUNT_MAX_BLOCKS_COMPACT, so that a single compact block as large as a full block still fits. ServeInventoryToken passes LengthPayloadMax of the peer's compacts message to GetBlocksCompactSerialized, so uploader and downloader share one limit. The downloader needs no further change, since it already allocates and accepts LengthPayloadMax.
+
+# Item Send directly
+
+SendMessage in SocketTCP today copies magic bytes, command, length, checksum and the payload into one new array. Instead it writes a small header array of magic bytes, command, length and checksum, and then the payload's first lengthDataPayload bytes as a memory slice, both with WriteAsync under the same semaphore and the same send timeout. The checksum is still computed over a span of the payload without copying it.</Solution><Items><Item><Number>1</Number><Name>Cap compacts</Name><Description>Limit compacts messages to the maximum block size plus count.</Description><Status>finished</Status></Item><Item><Number>2</Number><Name>Send directly</Name><Description>SendMessage writes header and payload to the socket without copying.</Description><Status>finished</Status></Item></Items></Implementation></Step><Step><Number>1</Number><Name>Restrict downloads</Name><Description>Download blocks, compact blocks and segments only from outbound peers.</Description><Committed>true</Committed><Implementation><Name>Restrict downloads</Name><Repository></Repository><Solution># Download entry point
+
+A peer starts every download in its heartbeat in Peer.cs, which calls RequestBlockNext of its BlockMessage while the peer is Idle. TryRequestItemNext, overridden in BlockMessageBToken, then requests compact blocks, then a block, then an account segment. Every later request of a download only follows a response to an earlier one. A block request asks the peer's CanDeliverBlock in PeerBToken, which today accepts the newest block only from the peer that announced it in a single-header headers message, held in HashBlockAnnounced, and any older block from every peer.
+
+# Decision on announced blocks
+
+A node never asks an inbound peer for anything on its own, but it downloads a block that an inbound peer announced itself. Otherwise the block of a miner behind NAT, which only reachable nodes know as an inbound peer, would never spread. The DOS monitors of the headers and block messages protect against an inbound peer that abuses its announcements.
+
+# Item Gate requests
+
+In BlockMessageBToken.TryRequestItemNext, an inbound peer skips the requests for compact blocks and account segments and goes straight to the block request of the base class. In PeerBToken.CanDeliverBlock, an inbound peer accepts a block only when its hash equals HashBlockAnnounced, while an outbound peer keeps today's rule. So an inbound peer is asked only for the block it announced, and stays Idle otherwise. The change stays in the BToken classes, so the Bitcoin network is unaffected.</Solution><Items><Item><Number>1</Number><Name>Gate requests</Name><Description>Ask inbound peers only for blocks they announced themselves.</Description><Status>finished</Status></Item></Items></Implementation></Step></Steps></Plan>

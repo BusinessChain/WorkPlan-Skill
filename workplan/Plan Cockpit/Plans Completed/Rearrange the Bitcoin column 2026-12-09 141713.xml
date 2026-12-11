@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Rearrange the Bitcoin column</Name><Description># Vertical axis
+The parts of the MiningView's Bitcoin column sit exactly on one vertical axis: the right end of the upper flex hose, the vertical pipe below the Bitcoin rail, the Bitcoin tank, the canister and the small table on the lower rail. The miner keeps its place when the axis moves.
+
+The axis runs through the center of the front face of a newly arrived block, and that front face ends flush with its rail's right end. The rails keep their length, so new blocks arrive 20 DIP further right than before, and the axis with every part on it, the small tables included, moves 10 DIP right.
+
+# TX pool
+The TX pool moves left as a whole, widening its gap to the miner.
+
+# Tank
+The tank with the "200 BTK" scale stands with its upright pipe on the axis, and the pipe passes through a cutout in the small table.</Description><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Steps><Step><Number>4</Number><Name>Flush blocks</Name><Description>Align front faces with rail ends, shifting the column</Description><Committed>true</Committed><Implementation><Name>Flush blocks</Name><Repository></Repository><Solution># Geometry
+A block of ThemeBlock is 48 DIP wide: its front face spans 28 DIP, WIDTH_FACE_FRONT in PanelBlocks, and its side face the remaining 20. PanelBlocks places a block of age 0 so that its 48-DIP box ends at the rail's right end, so its front face ends 20 DIP short of it, and the axis at the box's center lies 24 DIP left of the rail's end. Reto wants the front face to end at the rail's end with the rails' length fixed, so the box ends 20 DIP beyond the rail's end and the axis, the front face's center, lies 14 DIP left of it, 10 DIP right of where it is now.
+
+All x values below are in DIP relative to the right edge of GridMining in MiningView.axaml. The axis moves from +21.9 to +31.9.
+
+# Item Shift arrival
+In PanelBlocks.GetPositionCenter, the start distance becomes widthRail minus WIDTH_FACE_FRONT plus widthHalf instead of widthRail minus widthHalf, so a block of age 0 has its front face's right edge at the rail's end. The end of the aging path at widthHalf stays. GetPositionCenter(0) also feeds DistanceArrivalProperty in ArrangeOverride and the compression limit in GetPositions, which follow without further change. The block's side face then reaches 20 DIP beyond the rail's end; the agent checks in a render that nothing clips it.
+
+# Item Shift column
+Move every part on the axis 10 DIP further right, the miner staying where it is:
+- the Bitcoin tank's ContentControl, Margin right -57.9 to -67.9, and its Button, -37.9 to -47.9;
+- the vertical pipe below the Bitcoin rail, its Panel's Margin right -2.39 to -12.39;
+- the canister Panel inside PanelTXPoolMiner, Margin 17.39,0,-17.39,0 to 27.39,0,-27.39,0, and its shadow Path, 7.39,10,-7.39,-10 to 17.39,10,-17.39,-10; PortHatch grows by 10 more, from 14.39 to 24.39 wide, so that it still joins the miner's end face to the canister;
+- the right end of the upper flex hose with its pipe box flange, the paths from x 195.75 to 217.97, their shadow rectangle, the ThemeHoseRing at 194.95 and the Printer at 206.85, all in the Canvas with Margin -31.76; the hose itself, GeometryPipeBoxAxis ending at H206.85 and its outline GeometryPipeBox, grows longer by 10 at its right end, and its stripes are clipped by GeometryBoxHoses;
+- the thin funds hose as a whole, its Canvas with Margin right 184.95 to 174.95 and its shadow, the GeometryTubeFunds path in the Canvas with Margin -31.76, by 10;
+- the BToken tank's ContentControl, Margin right -57.9 to -67.9, and its upright pipe's Panel, Margin right -55.09 to -65.09;
+- the pedestal on the BToken rail with its cutout and clip, ThemeBlockchain's Canvas pedestal, by 10, so that the table's top face is centered on the axis again.
+
+Flights find these parts through TranslatePoint on the moved controls and paths, so they follow without code changes. The agent checks the result in a render of the whole MiningView.</Solution><Items><Item><Number>1</Number><Name>Shift arrival</Name><Description>New blocks arrive 20 DIP further right</Description><Status>finished</Status></Item><Item><Number>2</Number><Name>Shift column</Name><Description>Move every part on the axis 10 DIP right</Description><Status>finished</Status></Item></Items></Implementation></Step><Step><Number>3</Number><Name>Move tank</Name><Description>Move the BTK tank onto the axis, through the table</Description><Committed>true</Committed><Implementation><Name>Move tank</Name><Repository></Repository><Solution># Positions
+All x values are in DIP relative to the right edge of GridMining in MiningView.axaml, which the BToken Panel below ItemsBlocksBToken shares through its Margin right 105.5. The axis lies at +21.9, where step "Align axis" put the Bitcoin tank and its vertical pipe, and where the pedestal, the small table on the BToken rail, has the center of its top face, 24 left of the rail's right end at +45.9.
+
+The BToken tank of ThemeTankBToken, the tank with the "200 BTK" scale, sits with its ContentControl at Margin right -2.81, and its upright pipe, the Panel of width 170 at Margin 0,52.8576,0,0 with the aluminum paths from x 126.16 to 143.085 and the busbarChip at x 136.81, runs at -33.19. Both lie 55.09 left of the axis.
+
+# Item Shift tank
+Move the BToken tank and its upright pipe right by 55.09: the ContentControl's Margin right from -2.81 to -57.9, the same value the Bitcoin tank has, and the pipe's Panel to Margin 0,52.8576,-55.09,0. The pipe then runs on the axis, as the Bitcoin tank's pipe above it.
+
+The pipe passes through the pedestal's top face: the top face, drawn in ThemeBlockchain's Canvas pedestal, gets a cutout shaped as the pipe's cross-section seen from slightly above, an ellipse as the tank's circles, around the pipe on the axis. Where shapes overlap, the nearer one is drawn on top: the top face's part in front of the pipe covers it, the pipe covers the top face's part behind it, and the pipe, which stands in front of the pedestal's legs, covers the legs. The rail with the pedestal has ZIndex 1, so the drawing order needs care; the busbarChip path keeps its course so that flights along it still follow the pipe.
+
+The agent checks the result in a render of the whole MiningView.</Solution><Items><Item><Number>1</Number><Name>Shift tank</Name><Description>Move BTK tank and pipe onto axis, cut table</Description><Status>finished</Status></Item></Items></Implementation></Step><Step><Number>2</Number><Name>Move pool</Name><Description>Move the TX pool left, away from the miner</Description><Committed>true</Committed><Implementation><Name>Move pool</Name><Repository></Repository><Solution># Distance
+The TX pool moves left by the shift of 30% of the orange arrow below it in Reto's screenshot "C:\Users\reto\Pictures\Screenshots\Screenshot 2026-12-09 120717.png". The arrow is about 118 screenshot pixels long, and the screenshot shows the drums, 85 DIP high from y 27.5 to 112.5 in PanelTXPoolMiner, at about 1.94 pixels per DIP, so the shift is about 18 DIP. The staging agent measures the arrow and the drum in the screenshot once more and uses the shift it finds.
+
+# Parts that move and parts that stay
+All x values are in PanelTXPoolMiner's coordinates. The TX pool is the glass chamber GeometryTXPool from x 33 to 78 with its flange ring from 70 to 78. The neck from 74 to 94 joins it to the miner's flange ring from 94 to 102, and the miner GeometryMiner runs from 98 to 150.
+
+The miner, its flange ring and PanelTXPoolMiner's Margin stay. The TX pool and its flange ring move left by the shift, and the neck grows longer by the shift at its left end, so the gap between the TX pool and the miner widens.
+
+# Item Shift pool
+Move left by the shift: GeometryTXPool; the TX pool's parts in GeometryTXPoolMiner, the shadow, whose neck rectangle grows at its left end; the TX pool's glass, highlight and edge paths in PanelTXPoolMiner, such as the arc at 33 and the stroke from 40 to 66; the flange ring paths at 70 to 78 with their bolt dots and highlight; the TXPool ItemsControl's Margin left 25; and CenterTXPool in MiningView.axaml.cs. The neck paths, M77,50 H96 and its edges and highlight, start further left by the shift and keep their right end at the miner's flange. CenterNeck moves to the middle of the longer neck.
+
+The PoolGuard hose from the BToken outbound box ends at the TX pool's left end, so it ends further left by the shift: GeometryPoolGuardAxis ends at H67.76 minus the shift, the outline GeometryPoolGuard ends correspondingly, and the hose flange at the TX pool, the paths at x 52.76 to 64.76 in the Canvas with Margin -31.76, its ThemeHoseRing at Canvas.Left 51.96 and its shadow rectangle M51.96,54.4 move left by the shift. The hose's stripe paths are clipped by GeometryBoxHoses and need no change.
+
+Flights to the TX pool use CenterTXPool and CenterNeck and follow them. The agent checks the result in a render of the whole MiningView.</Solution><Items><Item><Number>1</Number><Name>Shift pool</Name><Description>Move TX pool left, lengthen neck, shorten PoolGuard hose</Description><Status>finished</Status></Item></Items></Implementation></Step><Step><Number>1</Number><Name>Align axis</Name><Description>Align the Bitcoin column's parts on the tip block's axis</Description><Committed>true</Committed><Implementation><Name>Align axis</Name><Repository></Repository><Solution># Axis
+All x values below are in DIP relative to the right edge of GridMining in MiningView.axaml, which the BToken Panel below ItemsBlocksBToken shares through the same Margin right 105.5.
+
+The axis lies at +21.9, the center of a newly arrived block: PanelBlocks places a block of age 0 with its center at the rail's width minus half the block width 48 of ThemeBlock, so its right face ends at the rail's right end, and both rails end at +45.9 through their Margin right 59.6.
+
+Three parts already lie on the axis: the right end of the upper flex hose, where GeometryPipeBoxAxis ends at H206.85 and the Printer sits at Canvas.Left 206.85 in a frame starting at -184.95; and the pedestal, the small table on the BToken rail, whose top face spans -48.75 to 0.75 from the rail's right end.
+
+Three parts lie 2.39 left of it, at +19.51: the Bitcoin tank of ThemeTank, the vertical pipe below the Bitcoin rail, whose busbarChip runs at x 189.51 in its Panel of width 170, and the canister, whose GeometryCanister spans 135 to 180.4 in the Panel with Margin 15,0,-15,0 inside PanelTXPoolMiner.
+
+# Decisions from the chat
+The canister and the Bitcoin tank move right with the axis, while the miner stays where it is: PanelTXPoolMiner keeps its Margin, and GeometryMiner, GeometryTXPool and CenterMiner stay unchanged.
+
+# Item Shift column
+Move every part at +19.51 right by 2.39 to the axis: the ContentControl with ThemeTank and its Button, Margin right -55.51 and -35.51 by -2.39; the vertical pipe's Panel of width 170 at Margin 0,52.8576,0,0 by a Margin right of -2.39; the canister Panel, Margin 15,0,-15,0 to 17.39,0,-17.39,0, which carries the Printer, CanisterBlocksMinedAwaitingAnchor, the anchor TXs and the ThemeReceptacleFlange along; and the canister's shadow Path, Margin 5,10,-5,-10 to 7.39,10,-7.39,-10.
+
+The thin hose GeometryHoseFunds with GeometryTubeFunds keeps its upper end at the ThemeTubeFlange, Canvas.Left 214.85, and moves only its lower end with the canister: the ThemeTubeFlangeAngled at Canvas.Left 215.774 and the first points of GeometryTubeFunds and GeometryHoseFunds by 2.39, bending the hose smoothly into its unchanged part.
+
+PortHatch stays with the miner and grows wider by 2.39, so that it still joins the miner's end face to the canister's left face.
+
+Flights find these parts through TranslatePoint on PortHatch, CanisterBlocksMinedAwaitingAnchor and the paths, so they follow without code changes. The agent checks the result in a render of the whole MiningView.</Solution><Items><Item><Number>1</Number><Name>Shift column</Name><Description>Move canister, Bitcoin tank, pipe and hose end right</Description><Status>finished</Status></Item></Items></Implementation></Step></Steps></Plan>

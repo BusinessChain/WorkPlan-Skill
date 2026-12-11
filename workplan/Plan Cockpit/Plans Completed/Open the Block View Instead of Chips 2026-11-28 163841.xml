@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Open the Block View Instead of Chips</Name><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Description># Chips not clickable
+No chip is clickable anymore, just like the tanks: neither in a block nor in the anchor tank nor in flight.
+
+# Block view on every click
+A click on a block always opens the block view, also where it hits a chip. The block view shows the transactions of the own chips.</Description><Steps><Step><Number>1</Number><Name>Open Blocks</Name><Description>Make chips unclickable so block clicks open the block view.</Description><Committed>true</Committed><Implementation><Name>Open Blocks</Name><Solution># Context
+The chips are the anchors, drawn by the DataTemplate TemplateAnchor in BTokenGUI\Views\MiningView.axaml. It is used in three places: in a block, through the ItemsControl of the block's Anchors in the template of ThemeBlock, in the anchor tank, through the heap ItemsControl inside the tank's ContentControl, and in flight, through the DataTemplate for Blockchain+Anchor in the Panel of the flights. Today TemplateAnchor wraps the chip in a Button whose Flyout shows TemplateFlyoutAnchor of App.axaml, the anchor's TX together with its ReasonForNotGlowing.
+
+A block opens its block view through the transparent Button that fills the block's template, whose Flyout calls OpenFlyoutBlock and shows TemplateBlockDetails. The anchor tank opens the anchors form through the transparent Button with OpenFormAnchorsCommand beneath its heap of chips.
+
+Both items edit MiningView.axaml, so their agents may edit the same file at once; Edit and Write make the agent that loses the race re-read the file and edit again.
+
+# Chips Unclickable
+In TemplateAnchor, the Button and its Flyout disappear: the ContentControl with ThemeChip stays, centered as today, directly inside the template's Panel, and that Panel gets IsHitTestVisible False. A click on a chip then passes through it to the control beneath, so a click on a chip in a block reaches the block's Button and opens the block view, and a click on a chip in the anchor tank reaches the tank's Button, as for the tanks. No chip is clickable anywhere anymore.
+
+# Anchors in Block View
+TemplateBlockDetails gets a section "Anchors" between the block's fields and its TXs: a SelectableTextBlock "Anchors" in FontWeight SemiBold, followed by an ItemsControl over the block's Anchors whose items show TemplateFlyoutAnchor of App.axaml, each inside a Border of the class Panel with Margin 0,0,0,6 and the content at Margin 8, as the TXs are shown. The section is visible only when the block has anchors. The block view thereby shows the transactions of the block's chips, which their flyouts showed until now.</Solution><Items><Item><Number>1</Number><Name>Chips Unclickable</Name><Description>Remove the chip Button so clicks pass through to beneath.</Description><Status>finished</Status></Item><Item><Number>2</Number><Name>Anchors in Block View</Name><Description>Show the block chips anchor TXs in the block view.</Description><Status>finished</Status></Item></Items></Implementation></Step></Steps></Plan>

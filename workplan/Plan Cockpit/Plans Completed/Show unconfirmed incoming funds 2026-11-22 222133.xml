@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Show unconfirmed incoming funds</Name><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Description># Goal
+The user wallet shows unconfirmed incoming funds, so that a recipient sees a sent BToken transaction before the next BToken block confirms it and never thinks the funds are lost.
+
+# Context
+GetBalanceAccount of BlockchainBToken returns the pending balance from the TX pool, which subtracts a sender's pool transactions but never adds incoming ones. A withdrawal from the BToken tank therefore empties the tank at once, while the recipient's wallet shows nothing until the next block. The GUI's Wallet reads its Balance through the RPC call getBalanceAccount.
+
+# Unconfirmed incoming funds
+The node reports, next to the balance of an account, the sum of the outputs that pool transactions pay to that account. The wallet shows that sum as a separate unconfirmed figure next to Balance and does not add it to Balance, because the node cannot spend incoming funds before a block confirms them. When the block arrives, the figure moves into Balance.
+
+# Keys of the Wallet
+ImportBackup of the Wallet no longer overwrites the Wallet's key file with the backup's key. The key file holds the Wallet's private keys, one per line, and ImportBackup adds the backup's key to it, so that no import loses a key that holds funds or receives a payment later, such as a payment that is still in the TX pool.
+
+As in the Miner's wallets, the key added last is the Wallet's active key: it sets Address, Balance and the payer of SendPayment. The Wallet only keeps its older keys. ImportBackup therefore drops its guard that keeps the Wallet's key when Balance is not zero or TXsStored holds transactions.
+
+# Open decisions
+The plan leaves open how the node reports the sum of incoming pool outputs: as a second field in the result of getBalanceAccount, which today is a bare number or null, or through a separate RPC call. Either way, the unconfirmed figure needs a defined value while the accounts synchronize.
+
+The plan also leaves open how the node computes that sum: by scanning the TX pool on every poll of the GUI while holding the blockchain lock, or by keeping a running sum per paid account next to CountTXsPayingByID in PoolTXBToken, which InsertTX and RemoveTXFromIndexes already update.</Description><Subplans><Subplan><Number>2</Number><Name>Show unconfirmed</Name><Description>Node reports, Wallet shows unconfirmed incoming funds</Description><Implementation><Name>Show unconfirmed</Name><Solution># Running sum in the TX pool
+PoolTXBToken in BTokenCore\BToken\PoolTXBToken.cs replaces its dictionary CountTXsPayingByID, which counts the pool TXs paying to an account, with a dictionary ValuePendingByIDPaid of type Dictionary&lt;byte[], long&gt;, which sums the values that pool TXs pay to an account. Because GetIDsPaid only takes outputs with a value above zero, the sum is above zero exactly when the count was, so every existing use of CountTXsPayingByID as a set of paid accounts, in IsAccountExistingNext, ReturnTXs, RetestCreations, RemoveTXs and Clear, keeps its meaning with ValuePendingByIDPaid.
+
+A new static method GetOutputsPaid returns the P2PKH outputs of a TX with a value above zero, and GetIDsPaid returns the distinct IDAccount of GetOutputsPaid, so that the filter exists once. InsertTX adds the value of each output of GetOutputsPaid to ValuePendingByIDPaid. RemoveTXFromIndexes subtracts it and, when an account's sum reaches zero, removes the account from ValuePendingByIDPaid and calls SetCreationPending with false, as it does today when the count reaches zero. A new method GetValueIncomingPending returns the sum of an account, or zero when ValuePendingByIDPaid holds no entry for it.
+
+This running sum costs one dictionary update per paid output, which InsertTX and RemoveTXFromIndexes already do for the count, and avoids scanning TXsByHash on every poll of the GUI while the blockchain lock is held.
+
+# RPC call getBalanceAccount
+BlockchainBToken gets a method GetValueIncomingPending that returns TXPool.GetValueIncomingPending of the account. GetBalanceAccount of BlockchainBToken stays unchanged, because Miner also uses it. GetBalanceAccount of RPCServer calls both inside one RunLocked and returns null when GetBalanceAccount returns null, which happens while the accounts synchronize. Otherwise it returns a dictionary with the fields "balance" and "valueIncomingPending". The GUI's Wallet is the only client of getBalanceAccount.
+
+# Wallet in the GUI
+The Wallet in BTokenGUI\Models\Wallet.cs gets an observable property ValueIncomingPending of type string next to Balance. UpdateBalance reads the fields "balance" and "valueIncomingPending" from the result of getBalanceAccount and sets Balance and ValueIncomingPending. When the result is null, it sets both to the text "unknown while the accounts synchronize". WalletView.axaml shows ValueIncomingPending below Balance with the format "Unconfirmed incoming: {0}". The figure is not added to Balance. When a block confirms the TX, the pool removes it, so the next UpdateBalance moves the value from ValueIncomingPending into Balance without further code.
+
+# Open decisions of the plan's description
+This solution settles both open decisions of the plan's description: the sum is a second field of getBalanceAccount, with the whole result null while the accounts synchronize, and the pool keeps it as a running sum per paid account.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Show unconfirmed</Name><Description>Pool sums incoming values, Wallet shows them</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>1</Number><Name>Keep keys</Name><Description>ImportBackup adds keys instead of overwriting them</Description><Implementation><Name>Keep keys</Name><Solution># Key file
+The Wallet in BTokenGUI\Models\Wallet.cs stores its private key in the file at PathKey. The key file holds one private key per line, and the last line is the Wallet's active key, which sets KeyPrivate, KeyPublic and Address through SetKeyPrivate. A new method LoadKeysPrivate returns the trimmed, non-empty lines of the key file. The constructor of the Wallet calls SetKeyPrivate with the last key of LoadKeysPrivate and, when no key file exists, writes a generated key followed by a line break. An existing key file with a single key and no line break stays valid.
+
+# ImportBackup
+When the backup's wallet key differs from KeyPrivate, ImportBackup loads the keys with LoadKeysPrivate, removes the backup's key from that list and appends it, so that the backup's key becomes the last line without a duplicate. It writes the list back with File.WriteAllLines and calls SetKeyPrivate with the backup's key. The guard that kept the Wallet's key when Balance is not zero or TXsStored holds transactions is removed. Resetting heightScannedLast to zero and HashTipLast to null stays, so that ProcessTip scans the active key's transactions from the start.
+
+# State of the working tree
+The working tree already holds these changes in Wallet.cs, uncommitted. The same file also holds the separate, approved change that moves the Wallet's folder from LocalApplicationData\WalletGUI to LocalApplicationData\BToken\WalletGUI. That change is not part of this step but stays in the code.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Append keys</Name><Description>Key file holds keys, ImportBackup appends</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan></Subplans></Plan>

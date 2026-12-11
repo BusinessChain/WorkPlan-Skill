@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Cap the inbound queue</Name><Description># Problem
+
+BTokenCore's ModuleInbound keeps QueueInbound without a limit, so an unbounded number of waiting peers can hold an open socket each.
+
+# Cap
+
+The plan caps QueueInbound at the inbound panel's capacity, CountMaxConnections, which is 250. A peer that arrives while QueueInbound is full is rejected, as a peer that is already connected is rejected today.
+
+# Display
+
+The GUI's queue display, an LED bar on the inbound panel, shows the queue length against this cap.</Description><Repository></Repository><Steps><Step><Number>1</Number><Name>Cap queue</Name><Description>Reject arriving inbound peers once the queue reaches capacity</Description><Committed>true</Committed><Implementation><Name>Cap queue</Name><Repository>C:\Users\reto\source\repos\BTokenCore</Repository><Solution># Context
+
+In ModuleInbound.cs of BTokenCore\BToken\Network, the inbound listener loop accepts a socket, and inside lock (Network.LOCK_Peers) rejects an IP that already has a peer or a handshake by throwing ProtocolException("Inbound request rejected."); the catch block disposes the socket. Otherwise it appends the socket to QueueInbound, or replaces the socket of the same IP if that IP is already queued.
+
+# Item: Reject overflow
+
+In the branch where the IP is not yet queued (indexQueued below 0), the listener throws the same ProtocolException as for a connected IP when QueueInbound.Count has reached CountMaxConnections, instead of appending the socket. A queued IP that reconnects still replaces its own socket, since that does not grow QueueInbound.</Solution><Items><Item><Number>1</Number><Name>Reject overflow</Name><Description>Listener rejects a new IP once QueueInbound holds CountMaxConnections sockets</Description><Status>finished</Status></Item></Items></Implementation></Step></Steps></Plan>

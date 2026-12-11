@@ -1,0 +1,1 @@
+@{ hookSpecificOutput = @{ hookEventName = 'PreToolUse'; additionalContext = 'Does this message give a busy agent new work it would only start after its current task? If that work could run in parallel in a separate agent, start one instead of queueing it.' } } | ConvertTo-Json -Compress

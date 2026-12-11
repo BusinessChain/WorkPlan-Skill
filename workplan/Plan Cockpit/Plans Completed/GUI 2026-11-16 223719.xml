@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>GUI</Name><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Status>approved</Status><Description># Goal
+BToken gets one GUI code base that runs as an app on Android and as a desktop app on Windows, macOS and Linux. iOS is left out, because iOS does not allow the background processes that BToken miners need to mine on their phones.
+
+# Framework
+The GUI is written in C# with Avalonia, which runs on Android and on every desktop from the same code. Avalonia draws its own controls with Skia instead of using Android's native widgets.
+
+.NET MAUI was rejected because it does not run on Linux and has little momentum. Compose Multiplatform was rejected because a Kotlin app would need BTokenCore compiled with NativeAOT for Android, which Microsoft does not officially support and which can break the reflection that LiteDB and System.Text.Json use.
+
+# Project structure
+The GUI lives in its own repository, BTokenGUI, beside the BTokenCore repository. Its solution, BTokenGUI.sln, contains the BTokenCore project from the sibling repository, as the Testbench solution does. The BTokenCore project gets no GUI code and changes only when the core itself has to change.
+
+Reto pushes BTokenGUI to its own GitHub repository. Whoever clones BTokenGUI also needs BTokenCore checked out beside it.
+
+In BTokenGUI, one shared Avalonia project holds the whole GUI. Thin startup projects for Android and for desktop only launch it. The Android startup project references BTokenCore.csproj from the sibling repository, as the Testbench does, so that the APK carries BTokenCore.
+
+# Layout
+Each panel is its own Avalonia view. The main window arranges these views in one of two layouts, chosen by screen size or by Avalonia's OnFormFactor: side by side on a desktop, and as separate navigation pages on a phone.
+
+# Hosting BTokenCore
+On Android the app runs BTokenCore in NodeService, a foreground service of the type specialUse with a permanent notification, which keeps the node alive after the activity closes. On a desktop BTokenCore runs in the separate process ConsoleHost: BTokenGUI.Desktop starts it in the folder BToken of the user's LocalApplicationData unless a ConsoleHost already runs, and ConsoleHost keeps running when the GUI closes, so that mining goes on. Starting BTokenCore is the only platform-specific code.
+
+Wallet creates its wallet file with a fresh key when the file is missing, so that a fresh installation starts without prepared wallet files.
+
+ConsoleHost accepts the argument offline, which skips node.Start, so that only RPCServer runs and no peer connection happens. Its launch profile ConsoleHost offline lets the GUI be tried in Visual Studio: started first, it makes BTokenGUI.Desktop connect to it instead of starting an online ConsoleHost. Connecting BTokenCore to real peers is tested in the Testbench first, before the GUI starts the node online.
+
+# Interface between GUI and Node
+Although Avalonia could call Node directly, all data between the GUI and Node goes through RPCServer, so that the same GUI can also control a remote headless node. Every Node feature the GUI uses therefore needs an RPC method.
+
+The GUI opens a WebSocket to RPCServer on ws://127.0.0.1:8778/, which HttpListener accepts directly, in the same way on Android and on a desktop. The WebSocket is RPCServer's only channel; plain HTTP requests are rejected. The WebSocket carries both directions: a button press sends a request, upon which RPCServer calls Node's method, and an event of Node, such as a received transaction, makes RPCServer push a message to the GUI. So the GUI needs no polling.
+
+RPCServer calls Node's methods and subscribes to Node's events. Node knows nothing about RPCServer or the GUI: the hosts create RPCServer with their Node. RPCServer pushes the notifications blockInserted and blockRolledBack with height and hash. RPCClient in the shared project reconnects every two seconds while no connection exists.
+
+# Development and deployment
+The app is installed as an APK, without the Play Store: either copied onto the phone after allowing installs from unknown sources, or deployed from Visual Studio over USB. Development uses a separate Android phone in developer mode, which needs no SIM card, only Wi-Fi. Until that phone is available, the Android emulator of Visual Studio serves.
+
+# Sequence
+The steps so far created the BTokenGUI solution, the WebSocket in RPCServer, the hosting of BTokenCore and the GUI's connection, whose MainView shows the connection state and the latest block. The next step arranges the panels in the two layouts, and needs the list of panels, such as wallet or mining, which is still open.</Description><Subplans><Subplan><Number>5</Number><Name>Add Layouts</Name><Description>Arrange panels side by side or as pages</Description><Implementation><Name>Add Layouts</Name><Status>approved</Status><Solution># Findings
+The plan names no panels yet. The GUI shows two things today, both in MainView: the connection state StatusConnection and the latest block TipBlock of MainViewModel. This step therefore builds the layout mechanism with these two as the first panels, the node panel and the chain panel. Every later panel, such as wallet or mining, joins both layouts in the same way.
+
+App decides the platform by its lifetime already: IClassicDesktopStyleApplicationLifetime on a desktop, IActivityApplicationLifetime or ISingleViewApplicationLifetime on Android. Choosing the layout by that lifetime is equivalent to OnFormFactor and needs no markup extension.
+
+# Split Panels
+The views NodeView and ChainView in the folder Views of the shared project each show one panel: NodeView the TextBlock bound to StatusConnection, ChainView the TextBlock bound to TipBlock, each with a header text. Both use MainViewModel as DataContext, inherited from their parent. MainView shows both in its StackPanel instead of the two TextBlocks, so that nothing changes visibly yet.
+
+# Two Layouts
+MainView is replaced by two views. MainViewDesktop arranges the panels side by side in a Grid with one column per panel. MainViewMobile shows them as pages in a TabControl with TabStripPlacement Bottom, one TabItem per panel with the panel's name as header. MainWindow contains MainViewDesktop, and App's activity and single-view branches create MainViewMobile. MainView is deleted.</Solution><ImplementerItem>2</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Split Panels</Name><Description>Node and chain panels as own views</Description><Committed>true</Committed><Status></Status></Item><Item><Number>2</Number><Name>Two Layouts</Name><Description>Desktop side by side, phone as tabs</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>4</Number><Name>Connect GUI</Name><Description>Shared GUI talks to RPCServer over WebSocket</Description><Implementation><Name>Connect GUI</Name><Status>approved</Status><Solution># Findings
+RPCServer listens on ws://127.0.0.1:8778/ on both platforms. It answers JSON-RPC 2.0 requests with responses that carry the request's id, and pushes notifications without id, with the method blockInserted or blockRolledBack and the params height and hash. RPCServer offers no method yet that returns the current tip, so the GUI learns the tip only from the next push.
+
+Both hosts start the node asynchronously: BTokenGUI.Desktop starts the ConsoleHost process, and NodeService starts Node on a background task, which first loads the blockchain. So RPCServer may not listen yet when the GUI starts, and the GUI must keep retrying.
+
+The shared project BTokenGUI uses CommunityToolkit.Mvvm. MainView shows only the placeholder text BToken.
+
+# Add RPCClient
+The shared project gets the class RPCClient in a folder Services. Its method Run loops for the whole app lifetime: it connects a new ClientWebSocket to ws://127.0.0.1:8778/, and on failure waits two seconds and tries again. While connected it reads each text message until EndOfMessage and parses it. A message without id is a notification and raises the event OnNotification with the method and the params. When the connection drops, RPCClient raises OnConnectionChanged with false and reconnects; after every successful connect it raises OnConnectionChanged with true.
+
+Sending requests is left out, because no view uses it yet. The step that adds the first button adds the method that sends a request and awaits the response by its id.
+
+The events fire on the receive loop's thread, so their subscribers marshal to the UI thread themselves.
+
+# Show Tip
+App creates one RPCClient, starts its Run without awaiting it in OnFrameworkInitializationCompleted, and passes it to MainViewModel. MainViewModel subscribes to both events and posts every change through Dispatcher.UIThread.Post. It holds the observable properties StatusConnection, which reads "Connecting to node" or "Connected to node", and TipBlock, which reads "No block received yet" until the first push and then the height and the first sixteen hex characters of the hash, prefixed with "Rolled back to" after a blockRolledBack. MainView replaces its placeholder by a StackPanel with two TextBlocks bound to these properties.</Solution><ImplementerItem>2</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Add RPCClient</Name><Description>Client connects to RPCServer and receives pushes</Description><Committed>true</Committed><Status></Status></Item><Item><Number>2</Number><Name>Show Tip</Name><Description>MainView shows connection state and block tip</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>3</Number><Name>Host BTokenCore</Name><Description>Start node in Android service or ConsoleHost</Description><Implementation><Name>Host BTokenCore</Name><Status>approved</Status><Solution># Findings
+ConsoleHost already creates Node and RPCServer and starts both, on the RPC port 8778 by default. Node works in the current directory: it creates the folders and LiteDB files of both tokens there and reads the wallet files WalletTokenBitcoin/wallet and WalletTokenBToken/wallet. The Wallet constructor reads its file with File.ReadAllLines, so a fresh installation without wallet files crashes in the Node constructor, and an empty wallet file leaves Hash160KeyPublicReceiving null, which the anchor's change output of BlockchainBitcoin would use.
+
+# Create Wallet
+The Wallet constructor creates the wallet's folder and file when they are missing. When the file holds no key after reading, Wallet generates a key with Crypto.GenerateKeyPrivate, sets it with SetKey and appends it to the file, as GetHash160KeyReceiving already does. The appending code is shared with GetHash160KeyReceiving. So every Wallet has a receiving key from the start, on Android as on a fresh desktop folder.
+
+# Android Service
+BTokenGUI.Android gets a service NodeService, a foreground service with the type specialUse, because Android stops ordinary background services and limits the type dataSync to a few hours, while a miner runs continuously. Its OnStartCommand creates a notification channel and calls StartForeground with a permanent notification "BToken node running". On its first start it sets the current directory to the app's FilesDir, creates Node with CommunicationTCP, awaits node.Start and then starts an RPCServer on port 8778, all on a background task so that the main thread stays free. A static field guards against a second start when OnStartCommand runs again. It returns StartCommandResult.Sticky, so that Android restarts it after killing it.
+
+AndroidManifest.xml declares the permissions FOREGROUND_SERVICE, FOREGROUND_SERVICE_SPECIAL_USE and POST_NOTIFICATIONS, and the service with foregroundServiceType specialUse and the property PROPERTY_SPECIAL_USE_FGS_SUBTYPE describing the node. MainActivity overrides OnCreate and starts NodeService with StartForegroundService, and on Android 13 or later requests the notification permission once. The service runs in the app's process, so it keeps the node alive after the activity closes.
+
+# Launch ConsoleHost
+BTokenGUI.sln gets the ConsoleHost project, and BTokenGUI.Desktop references it, so that the build copies ConsoleHost's executable next to the desktop app. Before starting Avalonia, Program.Main of BTokenGUI.Desktop starts ConsoleHost unless a process named ConsoleHost already runs: the file is ConsoleHost.exe on Windows and ConsoleHost elsewhere, in AppContext.BaseDirectory, started without a window and without shell execute, with the working directory BToken in the user's LocalApplicationData folder, which it creates first. ConsoleHost keeps running when the GUI closes, like the Android service, so that mining goes on.
+
+# Port
+Both hosts use the RPC port 8778, which the GUI will connect to as ws://127.0.0.1:8778/ in a later step.</Solution><ImplementerItem>3</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Create Wallet</Name><Description>Wallet generates missing file with first key</Description><Committed>true</Committed><Status></Status></Item><Item><Number>2</Number><Name>Android Service</Name><Description>Foreground service runs Node with RPCServer</Description><Committed>true</Committed><Status></Status></Item><Item><Number>3</Number><Name>Launch ConsoleHost</Name><Description>Desktop app starts ConsoleHost unless already running</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>2</Number><Name>Add WebSocket</Name><Description>Carry requests and Node events over WebSocket</Description><Implementation><Name>Add WebSocket</Name><Status>approved</Status><Solution># Findings
+Node currently creates RPCServer itself in its constructor from the parameter portRPC and starts it in Node.Start. This contradicts the plan, in which Node knows nothing about RPCServer. RPCServer today accepts plain HTTP POST requests with one JSON-RPC 2.0 object each and answers the methods startMining, stopMining and submitTXBToken.
+
+The events Node already offers are OnBlockInserted and OnBlockRolledBack of Blockchain, reachable through Node.BlockchainBToken. They are announced while the blockchain semaphore is held, on the thread of the network peer that delivered the block. No event exists for a received transaction, so this step pushes only the block events, and further events are added when the GUI needs them.
+
+# Detach RPCServer
+Node loses its RPCServer field and its constructor parameter portRPC, and Node.Start no longer starts RPCServer. RPCServer becomes public, with a public constructor taking Node and the port, and a public Start. ConsoleHost creates the RPCServer with its node and port and starts it after node.Start. RPCServer keeps calling Node's internal methods, as both live in BTokenCore.
+
+# WebSocket requests
+RPCServer keeps the HttpListener on http://127.0.0.1:port/. For every incoming context that is a WebSocket request it accepts the WebSocket and runs a receive loop for that connection without awaiting it, so that several GUIs can connect at once. A context that is no WebSocket request is answered with status 400 and closed. The plain HTTP request path is removed, so the WebSocket is the only channel.
+
+The receive loop reads each text message until EndOfMessage, parses it as one JSON-RPC 2.0 request, dispatches it with the existing switch over method, and sends back the response with the same id, result and error format as today. The loop ends when the client closes the WebSocket or the connection fails, and then removes the connection.
+
+# Push events
+RPCServer keeps its open connections, each with its own SemaphoreSlim, because a WebSocket allows only one SendAsync at a time and responses and pushes share the connection. Responses also send through this semaphore.
+
+In its constructor RPCServer subscribes to Node.BlockchainBToken.OnBlockInserted and OnBlockRolledBack. The handler builds a JSON-RPC 2.0 notification without id, with the method blockInserted or blockRolledBack and the params height and hash of the block's header as hex string, and sends it to every open connection without awaiting, so that the blockchain semaphore is never held while a client receives. A failed send closes and removes that connection.
+
+# Testbench
+The Testbench test of RPCServer, which posts HTTP requests, has to switch to a WebSocket client, as the HTTP path disappears.</Solution><ImplementerItem>3</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Detach RPCServer</Name><Description>Hosts create RPCServer instead of Node</Description><Committed>true</Committed><Status></Status></Item><Item><Number>2</Number><Name>WebSocket Requests</Name><Description>RPCServer answers JSON-RPC requests over WebSocket</Description><Committed>true</Committed><Status></Status></Item><Item><Number>3</Number><Name>Push Events</Name><Description>RPCServer pushes BToken block events to clients</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>1</Number><Name>Create BTokenGUI</Name><Description>Create solution with Avalonia and startup projects</Description><Implementation><Name>Create BTokenGUI</Name><Status>approved</Status><Solution># Environment
+The machine has only the .NET SDK 10.0.401, no workloads, no Avalonia templates and no Android SDK. Before the Android startup project can build, the Android workload is installed with dotnet workload install android, which also needs an Android SDK, installed through the Android option of the Visual Studio Installer or by the workload's InstallAndroidDependencies target. The Avalonia templates are installed with dotnet new install Avalonia.Templates.
+
+# Repository and solution
+The new folder C:\Users\reto\source\repos\BTokenGUI becomes the repository, with the Visual Studio .gitignore copied from BTokenCore. Its solution BTokenGUI.sln contains the BTokenCore project from ..\BTokenCore\BTokenCore.csproj, as BTokenCore_Testbench.sln does, plus the three GUI projects. Reto initializes git and pushes to GitHub.
+
+# Projects
+The projects follow the layout of the template avalonia.xplat, created with the current stable Avalonia version from NuGet, keeping only the shared, Desktop and Android projects and dropping the iOS and Browser ones.
+
+The shared project BTokenGUI targets net10.0 and holds App, MainWindow, MainView and a MainViewModel, using CommunityToolkit.Mvvm as the template's MVVM option. MainView only shows a placeholder text for now. It references nothing of BTokenCore, because the GUI talks to Node only through RPCServer in a later step.
+
+The startup project BTokenGUI.Desktop targets net10.0, references BTokenGUI and only starts App with the classic desktop lifetime. It does not reference BTokenCore, because on a desktop BTokenCore runs as a separate process.
+
+The startup project BTokenGUI.Android targets net10.0-android, references BTokenGUI and BTokenCore.csproj and holds the MainActivity that starts App. BTokenCore targets net8.0, which a net10.0-android project can reference. The background service that runs BTokenCore belongs to a later step, so the reference only makes the APK carry BTokenCore for now.
+
+# Unchanged
+The BTokenCore repository is not changed in this step.</Solution><ImplementerItem>3</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Create Solution</Name><Description>Solution with BTokenCore and shared Avalonia project</Description><Committed>true</Committed><Status></Status></Item><Item><Number>2</Number><Name>Add Desktop</Name><Description>Desktop startup project launching the shared GUI</Description><Committed>true</Committed><Status></Status></Item><Item><Number>3</Number><Name>Add Android</Name><Description>Android startup project carrying BTokenCore in APK</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan></Subplans></Plan>

@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Show unconfirmed anchors between Miner and Bitcoin blockchain</Name><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Description># Goal
+When the Miner produces an anchor token, the anchor TX flows out of the Miner panel up towards the Bitcoin blockchain. The ChainView shows a vessel between the Miner panel and the Bitcoin blockchain that holds the produced anchors while they wait to be included in a Bitcoin block.
+
+# Source of the anchors
+The node has no Bitcoin TX pool. The Anchorer keeps every anchor TX it sends in AnchorsStored, and an anchor whose heightConfirmed is zero is still waiting for a Bitcoin block. These unconfirmed anchors feed the vessel, so the snapshot that GetSnapshotState of the Anchorer returns to the GUI exposes each unconfirmed anchor TX with its transaction details, including its outputs.
+
+A missed anchor, which IsAnchorMissed detects by its LockTime lying below the height of the Bitcoin blockchain, stays unconfirmed in AnchorsStored. The snapshot of the Anchorer therefore also tells for each unconfirmed anchor TX whether it is missed.
+
+# Display of the anchors
+The vessel shows each unconfirmed anchor TX as a glowing orange gem. The gem of a missed anchor turns rotten brown and no longer glows. When Reto clicks a gem, a view opens that shows the transaction details of that anchor TX, including its outputs.</Description><Subplans><Subplan><Number>3</Number><Name>Show anchor</Name><Description>Clicking a gem opens its TX details</Description><Implementation><Name>Show anchor</Name><Solution># Pattern to follow
+The GUI opens its forms as overlays: WithdrawalView and ConverterView are UserControls placed last in the Grid of MainWindow and of MainViewMobile, each with a Grid whose DataContext is Mining, a dimming Border with the background #99000000 and a centered Border with the class Panel, MaxWidth 480 and a header with the title and an X button of the class Close. WithdrawalView is visible while Mining.WalletWithdrawal is not null; a Wallet sets it through its OpenPanelCommand, and CancelWithdrawalCommand of Mining sets it back to null. The anchor view follows this pattern.
+
+# Model
+Anchor builds its details in its constructor, because the content of an anchor TX never changes for its hash; only isMissed changes and stays with Update. The constructor takes the Mining and the JSON element of the anchor TX instead of the hash, as Wallet keeps its Mining, and Mining.Update passes the element when it adds a new Anchor.
+
+Anchor gets three lists of Blockchain.Block.Field, the record that the blocks of ChainView already use for their fields: Fields with the scalar properties of the anchor TX, that is hash, fee and lockTime, and Inputs and Outputs, each a list with one list of Field per entry of the arrays inputs and outputs. One method turns a JSON element into its Field list, taking every property whose value is not an array, except isMissed, which IsMissed shows live; it serves the anchor TX itself and every entry of inputs and outputs. Fields thus shows whatever the node exposes, as the blocks do.
+
+Mining gets the observable property AnchorShown and the RelayCommand CloseAnchor, which sets AnchorShown to null like CancelWithdrawal does with WalletWithdrawal. Anchor gets the RelayCommand OpenPanel, which sets Mining.AnchorShown to the Anchor. When an anchor TX leaves the vessel while its view is open, the view keeps showing its last known details.
+
+# View
+In the TemplateAnchor of ChainView the gem Panel moves into a Button with Padding 0, a transparent Background and BorderThickness 0, bound to OpenPanelCommand, as TemplateWallet does. The style Panel.glowing &gt; Path.glow still matches, because the Panel stays the direct parent of the glow Path.
+
+A new UserControl AnchorView, with AnchorView.axaml.cs like WithdrawalView.axaml.cs, is visible while Mining.AnchorShown is not null. Its header holds the title Anchor TX and the X button bound to CloseAnchorCommand. Below it a text in the critical brush tells that the anchor missed its Bitcoin block, visible while AnchorShown.IsMissed is true. Then follow the Fields of AnchorShown and the sections Inputs and Outputs, each with a SemiBold title and one Border of the class Panel with Margin 0 per entry, holding the Field list of that entry. A field row is a Grid with the columns star and Auto, the value left in a wrapping SelectableTextBlock, because hashes are long, and the name right, following the convention that a label stands to the right of its field. One DataTemplate for Blockchain.Block.Field in the resources of AnchorView serves all three lists. If the content exceeds the window, a ScrollViewer around the content of the Panel Border keeps it reachable.
+
+MainWindow and MainViewMobile each add AnchorView after ConverterView.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Anchor view</Name><Description>Clicking a gem opens anchor TX view</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>2</Number><Name>Show vessel</Name><Description>Vessel shows glowing or rotten anchor gems</Description><Implementation><Name>Show vessel</Name><Solution># Source in the GUI
+MainViewModel already passes the anchorer snapshot of the Bitcoin blockchain to Mining.Update, and since step 1 this snapshot holds the field anchors: per unconfirmed anchor TX its hash, fee, lockTime, inputs, outputs and isMissed. Mining.Update syncs a new collection Anchors from it, so MainViewModel stays unchanged.
+
+# Model
+Mining gets a nested class Anchor in its own file Models\Mining\Anchor.cs, as Wallet is nested in Mining in Models\Mining\Wallet.cs. Anchor is an ObservableObject with the property Hash, set by its constructor, and the observable property IsMissed, set by its method Update from the JSON element of the anchor TX, as Peer does with IP and Update.
+
+Mining gets the property Anchors, an ObservableCollection of Anchor. Mining.Update syncs it as Network.Update syncs Peers: it removes every Anchor whose Hash is no longer in the field anchors, adds an Anchor for each new hash at the end, and calls Update on every Anchor. An anchor TX that a replacement deletes from AnchorsStored thus disappears, and its replacement appears as a new gem.
+
+# View
+In ChainView the vessel sits between the Bitcoin blockchain and the Miner panel, so the column reads: the Bitcoin blockchain, a connector line, the vessel, a connector line, the Miner panel. The connector lines are the same Border with Width 2 and Height 20 in the accent brush that already connects the Bitcoin blockchain with the Miner panel. The vessel is a Border with the class Panel and the accent brush as BorderBrush with BorderThickness 2, like the Miner panel, but centered with a MinWidth of 160 and a MinHeight of 44, so it stays visible while it is empty. Inside, an ItemsControl binds to Mining.Anchors and lays the gems out in a horizontal WrapPanel that is centered.
+
+The data template of an anchor, x:DataType models:Mining+Anchor, is a Panel of about 28 by 28 that holds two Paths with the same cut gem geometry, for example M6,2 L22,2 L27,10 L14,26 L1,10 Z: a glow Path behind with the class glow, a BlurEffect and Opacity 0, and the gem Path in front with the class gem and a thin lighter stroke for the facets. A style gives Path.gem the fill orange, such as DarkOrange, and a second style gives Path.gem.missed a rotten brown such as #6B4A2B. The gem Path binds Classes.missed to IsMissed.
+
+# Glow
+The existing style Panel.running &gt; Path.glow of ChainView already animates the opacity of a glow Path; it serves the converter of the Miner panel through Classes.running bound to IsMining. Its class is renamed from running to glowing, and both the converter Panel and the gem Panel use it: the converter Panel binds Classes.glowing to IsMining, the gem Panel binds Classes.glowing to !IsMissed. A missed gem therefore keeps the glow Path at Opacity 0 and no longer glows.
+
+# Scope
+Clicking a gem and the TX view belong to the next step, so the gem gets no command yet.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Anchor vessel</Name><Description>ChainView vessel shows each unconfirmed anchor as gem</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>1</Number><Name>Expose anchors</Name><Description>Anchorer snapshot exposes unconfirmed anchors with details</Description><Implementation><Name>Expose anchors</Name><Solution># Pattern to follow
+The snapshots of the node are dictionaries that GetSnapshotState methods build, and a subclass adds its own fields by overriding the virtual GetSnapshotState of its base class, as HeaderBitcoin and HeaderBToken do with Header.GetSnapshotState. Hashes are written with ToHexString and addresses with BinaryToBase58Check. The GUI shows the fields of a header generically by enumerating the JSON properties of its snapshot, so the TX view of a later step can show the fields of an anchor TX and of its outputs the same way.
+
+# Changes in BTokenCore
+TX gets an internal virtual GetSnapshotState that returns hash, fee, lockTime and outputs, where outputs lists the GetSnapshotState of each entry in TXOutputs. TXBitcoin overrides it and adds inputs, a list with tXIDOutput and indexOutput of each entry in Inputs, because the inputs live only in TXBitcoin.
+
+TXOutput gets an internal virtual GetSnapshotState that returns an empty dictionary. TXOutputP2PKH overrides it with value and address, and TXOutputTokenAnchor with iDToken, hashBlockReferenced and hashBlockPreviousReferenced. An anchor TX holds only these two output types.
+
+Anchorer.GetSnapshotState adds the field anchors: for each TX from LoadAnchorsUnconfirmed the snapshot of the TX, extended by the field isMissed with the result of IsAnchorMissed. GetSnapshotState of the Anchorer already runs inside the lock of BlockchainBToken that RPCServer.GetSnapshotState takes, the same context in which the Miner calls CountAnchorsMissed, and GetFunds already calls LoadAnchorsUnconfirmed there.
+
+# Scope
+The GUI reads its snapshot fields by name, so the new field anchors breaks nothing there. The vessel, the gems and the TX view belong to later steps.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Anchor snapshot</Name><Description>Anchorer snapshot lists unconfirmed anchors with details</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan></Subplans></Plan>

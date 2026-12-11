@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Branch The Tank Tube To The Wallet</Name><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Description># Goal
+The BToken tank is the cone below the BToken tip, whose outlet tube leaves the cone in a curve downward and fades away. The plan draws the GUI wallet at the end of the tube, so that a withdrawal visibly flows from the cone into the wallet.
+
+# Tube bifurcation
+The tube splits below the cone into two branches. One branch ends in the drawn wallet and stands for withdrawals to the address of the GUI wallet. The other branch curves away and fades out like the tube today, and stands for withdrawals to any other address.
+
+While auto withdrawal is active, the branch that leads to the auto-withdrawal address lights up: the wallet branch when that address is the address of the GUI wallet, the fading branch otherwise.
+
+# Auto-withdrawal address
+The miner snapshot of the node reports only the level of the auto withdrawal, not its address. The GUI therefore saves the address itself whenever SubmitWithdrawal sets auto withdrawal, so that it still knows the address after a restart. The node stays unchanged.
+
+# Wallet click
+Clicking the drawn wallet makes the wallet panel, the WalletView, active.
+
+# Open decisions
+MainViewMobile shows the WalletView in the tab "Wallet", while MainWindow always shows it in its own column. It is open what making the wallet panel active means in MainWindow.</Description><Subplans><Subplan><Number>4</Number><Name>Click Wallet</Name><Description>Clicking the wallet activates the WalletView</Description><Implementation><Name>Click Wallet</Name><Solution># Flag and command
+The GUI Wallet gets an observable property IsViewActive and a RelayCommand ActivateView that sets it to true. MainViewMobile binds IsSelected of its TabItem "Wallet" to Wallet.IsViewActive with Mode TwoWay, so that ActivateView selects the tab and selecting another tab sets the property back to false. No tab index is hard-coded.
+
+# Button
+The drawn wallet lies in the cone Panel of TemplateBlockchain, whose DataContext is the Blockchain and not MainViewModel. A transparent Button like the one of the cone covers the wallet body from 2,118 with Width 32 and Height 24, aligned Left and Top, and stands before the Panel that draws the wallet, which is not hit-test visible. Its Command binds through the ChainView to the GUI Wallet, as in $parent[views:ChainView].((vm:MainViewModel)DataContext).Wallet.ActivateViewCommand, because neither the Blockchain nor its Tank knows the GUI Wallet.
+
+# Open decision
+MainWindow always shows the WalletView in its own column and binds nothing to IsViewActive, so until Reto decides what making the wallet panel active means there, the click has no visible effect in MainWindow. A decision there, for example a highlight of the WalletView, would build on IsViewActive.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Click Wallet</Name><Description>Wallet click selects the Wallet tab</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>3</Number><Name>Light Branch</Name><Description>Light the branch auto withdrawal uses</Description><Implementation><Name>Light Branch</Name><Solution># Mechanism
+The cone Panel in TemplateBlockchain of ChainView.axaml already carries the class glowing while IsAutoActive of the BToken tank is true, and the style Panel.glowing &gt; Path.glow pulses every Path of class glow that is a direct child of that Panel. The branches reuse this: each branch gets its own glow Path as a direct child of the cone Panel, so both pulse only while auto withdrawal is active, and a binding of IsVisible picks which of the two shows. No new style is needed.
+
+# Flag
+The BToken tank, Mining.Wallet, gets an observable property IsAutoToWalletGUI. Mining.Update sets it next to IsAutoActive by comparing AddressWithdrawalAuto of the GUI Wallet, saved in the step "Save Address", with Address of the GUI Wallet. Since Mining.Update runs on every poll of the node, the flag follows both a new auto-withdrawal address and a changed GUI wallet address after an imported backup within a second, without any event.
+
+# Glow paths
+Right after the Panel holding the six tube Paths and before the Panel of the wallet, the cone Panel gets two Paths of class glow with opacity 0: one with GeometryTubeWallet and IsVisible bound to Tank.IsAutoToWalletGUI, one with GeometryTubeAway, the OpacityMask BrushFadeTube and IsVisible bound to the negation of Tank.IsAutoToWalletGUI. Both bindings get FallbackValue False like the class binding of the cone Panel. Both Paths stroke the accent brush at thickness 6 with a BlurEffect of radius 6, so that at the peak of the pulse the inside of the tube lights up fully and a soft halo surrounds it. They lie on top of the tube Paths and below the wallet, so that the wallet still covers the end of the wallet branch.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Light Branch</Name><Description>Pulse the tube branch auto withdrawal uses</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>2</Number><Name>Save Address</Name><Description>Persist the auto-withdrawal address in the GUI</Description><Implementation><Name>Save Address</Name><Solution># Scope
+The step only stores the auto-withdrawal address in the GUI and loads it at the start. Comparing it with the address of the GUI wallet and lighting a branch belong to the later step that lights the branches.
+
+# Storage
+The GUI has a single LiteDatabase, wallet.db, which the GUI Wallet opens in its constructor. Its collection StateStored already holds GUI state as documents with an id and the field NAME_FIELD_VALUE, such as ID_HEIGHT_SCANNED_LAST. LiteDB opens the file exclusively, so a second LiteDatabase on the same file is no option.
+
+The GUI Wallet therefore gets an observable property AddressWithdrawalAuto and a new id such as ID_ADDRESS_WITHDRAWAL_AUTO. The generated OnAddressWithdrawalAutoChanged hook upserts the value into StateStored. The constructor assigns the stored value to the property after StateStored exists, which writes the same value back once and does no harm. The LiteDatabase stays private to the GUI Wallet.
+
+# Setting the address
+SubmitWithdrawal in Mining sets auto withdrawal through setWithdrawalAutoMiner when IsWithdrawalAutoChosen is true. Right after that request succeeds, it assigns AddressWithdrawal to AddressWithdrawalAuto of the GUI Wallet. Stopping auto withdrawal leaves the stored address untouched, because the address only matters while IsAutoActive of the BToken tank is true.
+
+# Wiring
+Mining gets the GUI Wallet through its constructor and keeps it in a field. Inside Mining the name Wallet means the nested tank class Mining.Wallet, so the GUI Wallet's type has to be written as Models.Wallet there. MainViewModel currently creates Mining in a property initializer, which cannot reference the Wallet property. Its constructor therefore creates Mining with Wallet before it creates BlockchainBToken, which already takes Mining.WalletBToken as its tank.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Save Address</Name><Description>Store the auto-withdrawal address in wallet state</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>1</Number><Name>Branch Tube</Name><Description>Split the tube and draw the wallet</Description><Implementation><Name>Branch Tube</Name><Solution># Scope
+The step changes only the cone Panel in TemplateBlockchain of ChainView.axaml and the geometry resources of ChainView. Lighting a branch, saving the auto-withdrawal address and clicking the wallet belong to later steps, so the drawn wallet is no Button yet and both branches look alike.
+
+# Current tube
+The cone Panel is 72 wide and 120 high and stands in row 2 of the grid of TemplateBlockchain. The tube is GeometryTube, drawn by three stroked Paths inside one Panel: the accent brush at thickness 8, BrushWindowBackground at thickness 5 and the accent brush at thickness 5 with opacity 0.36. The OpacityMask of that Panel fades the whole tube downward.
+
+# Branches
+GeometryTube gives way to two geometries. GeometryTubeWallet starts at the collar, M36,66 C36,86 18,88 18,106 L18,118, and ends at the top of the drawn wallet. GeometryTubeAway starts inside the trunk, M36,76 C36,90 54,92 54,106 C54,122 46,130 46,146, and keeps fading out like the tube today.
+
+The six tube Paths are drawn in layers, so that the junction looks like one forked tube instead of two tubes lying on each other: first both strokes of thickness 8, then both BrushWindowBackground strokes, then both tint strokes. Only the three Paths of GeometryTubeAway fade. Their shared OpacityMask becomes a resource such as BrushFadeTube, a vertical LinearGradientBrush from Black at offset 0.55 to Transparent at offset 0.91 of the cone Panel's height, which replaces the OpacityMask of the former tube Panel.
+
+# Wallet
+The wallet is drawn below the cone in the same style as the collar of the cone: a rounded body from 2,118 to 34,142 filled with BrushWindowBackground and the accent brush at opacity 0.36 and outlined with the accent brush at thickness 2, a flap on its right side, M34,124 L24,124 A3,3 0 0 0 21,127 L21,133 A3,3 0 0 0 24,136 L34,136, and a light clasp dot at 26,130. The wallet geometry becomes a resource, so that the wallet also casts the offset blurred black shadow the cone casts. The wallet is drawn after the tube, so that the end of GeometryTubeWallet disappears under its top edge.
+
+# Layout
+The cone Panel grows to the height of 160. The chips ItemsControl currently derives its bottom from the cone Panel's height through its Margin -40,-40,-40,20. It gets VerticalAlignment Top, Height 140 and Margin -40,-40,-40,0 instead, so that PanelHeap keeps its area from 0 to 60 independent of the cone Panel's height.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Split Tube</Name><Description>Branch the tube and draw the wallet</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan></Subplans></Plan>

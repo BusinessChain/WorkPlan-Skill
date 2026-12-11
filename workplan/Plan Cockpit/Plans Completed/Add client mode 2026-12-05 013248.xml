@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Add client mode</Name><Description># Goal
+
+A phone runs a BToken node as a pure client, so that serving data to its peers never runs up its user's internet bill, for example while roaming, where serving blocks could cost thousands.
+
+Downloads are accepted: with honest peers they grow at the chains' own rate, about 1 MB per 10 minutes for each chain, so a user can foresee their cost and accepts it by running the node. Uploads are different, because a peer initiates them and the user cannot foresee their cost.
+
+# Client
+
+A client accepts no inbound connections, even when it could, and serves no data to its peers: it answers no request for blocks, compact blocks, account segments or transactions, apart from its own transactions and mined blocks.
+
+# Own transactions
+
+A client announces its own transactions with an inv message as usual and answers the requests for them. It never announces a transaction it only received, so that no peer asks the client for it and no peer disconnects it for leaving a request unanswered.
+
+Its peers can therefore tell that every transaction a client announces comes from its IP address. This is accepted: a user who cares about privacy can use a VPN, or Bitcoin or cash instead.
+
+# Transactions from peers
+
+A node tells each peer, through the message rangetx, which range of transaction hashes it wants, and the peer announces to it only the transactions whose hashes lie in that range. A client splits the hash space evenly over the peers it currently has and sends each peer its range again whenever a peer connects or leaves, so that together they cover every transaction with about 1 MB per 10 minutes. A full node sends no rangetx yet, so its peers announce the whole range to it.
+
+The DOS monitor for transactions of each peer scales with the share of the hash space in the range the node sent that peer, so that eight peers cannot make a client download more than the transaction traffic. Every node disconnects a peer that delivers a transaction it did not request, because honest nodes never push transactions.
+
+A peer that withholds its whole range stands out by its low volume. A peer that drops single transactions at normal volume goes unnoticed until they appear in blocks; this is accepted, because for a client it costs little more than a few missed fees.
+
+# Mined blocks
+
+The client also announces a block it mined itself and delivers it to the peers that ask for it, so that a miner on a phone can broadcast its block. A block the client only received is never announced, so that no peer asks the client for it.
+
+# Setting
+
+Whether a node runs as a client is a setting in the GUI&apos;s Network view. The node stores it in its own settings database, and a change takes effect at the next start of the node. Without a stored value, the node runs as a client under Android and as a full node elsewhere.
+
+# Deferred
+
+These questions stay open for later plans: a malicious peer that requests a client&apos;s own block or transactions again and again, full nodes that hand out client IP addresses as reachable nodes, clients that fill the inbound connections of full nodes, how a client identifies itself in its version message, whether the client&apos;s Bitcoin network also stops serving headers and blocks, and narrower or overlapping ranges for a full node under overload.</Description><Repository>C:\Users\reto\source\repos\BTokenCore;C:\Users\reto\source\repos\BTokenGUI</Repository><Steps><Step><Number>4</Number><Name>Add switch</Name><Description>Network view shows and changes the client setting</Description><Committed>true</Committed><Implementation><Name>Add switch</Name><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Solution># Context
+
+The node's getSnapshotState returns, at its top level next to "networks", the entry "clientBToken" with "isClient", the value the node runs with, and "isClientNextStart", the stored value that takes effect at the next start of the node. The RPC command "setClient" with the boolean parameter "isClient" stores a new value for the next start.
+
+MainViewModel.PollNode fetches getSnapshotState every poll and posts the updates to the UI thread. Node.SendRequest sends an RPC command, and Mining.SendRequestMiner shows how a command is sent and its errors are caught. NetworksView.axaml shows the panel "Networks" with one entry per network and its peers.
+
+# Item Add switch
+
+MainViewModel gets the observable properties IsClient and IsClientNextStart, which PollNode sets from "clientBToken" in the same UI thread post as the networks.
+
+MainViewModel gets the RelayCommand ToggleClient, which sends "setClient" with the negation of IsClientNextStart through Node.SendRequest and catches the same exceptions as Mining.SendRequestMiner; the next poll then shows the new value.
+
+NetworksView shows, below its title "Networks", a CheckBox labelled "Client" whose check mark shows IsClientNextStart one way and whose command is ToggleClient, with the label to the right of the box. While IsClientNextStart differs from IsClient, a text next to it says that the change takes effect after a restart of the node.</Solution><Items><Item><Number>1</Number><Name>Add switch</Name><Description>Network view shows and toggles the client setting</Description><Status>finished</Status></Item></Items></Implementation></Step><Step><Number>3</Number><Name>Expose setting</Name><Description>Node lets the GUI read and change its client setting</Description><Committed>true</Committed><Implementation><Name>Expose setting</Name><Repository>C:\Users\reto\source\repos\BTokenCore</Repository><Solution># Context
+
+NetworkBToken sets IsClient of its Configuration at construction, to true under Android, and Network.Start reads it once to decide whether the inbound peer connector starts. The RPC server in RPCServer.cs dispatches its commands by name, such as startMining and getSnapshotState. The GUI reaches the node only through these RPC commands.
+
+The Miner stores its settings in the LiteDB collection "settingsMiner" of the BToken database, one document per setting with its name as "_id", and reads them in its constructor.
+
+# Decided design
+
+The node stores the client setting, so that the operator need not set it again after each restart. A change takes effect only at the next start of the node. Without a stored value, the node runs as a client under Android and as a full node elsewhere.
+
+# Item Store setting
+
+Node.OpenDatabase becomes internal, and NetworkBToken opens its own settings database with it under the name BTokenSettings, so that neither Node nor the NetworkBToken constructor change otherwise.
+
+NetworkBToken gets the collection "settingsNetwork" of its settings database. In its constructor body it sets IsClient of ConfigurationNetwork from the document with "_id" "client" and its field "isClient" when that document exists, and otherwise to OperatingSystem.IsAndroid(); the IsClient line leaves the object initializer of the Configuration. NetworkBToken gets the method SetClientNextStart, which upserts that document with the given value and leaves ConfigurationNetwork untouched.
+
+RPCServer gets the command "setClient" with the boolean parameter "isClient", read by a new reader ReadBool modeled on ReadInt32, which calls SetClientNextStart. GetSnapshotState adds the entry "clientBToken" with "isClient", the value the node runs with, and "isClientNextStart", the stored value or, without one, the running value, so that the GUI can show the setting and whether it waits for a restart.</Solution><Items><Item><Number>1</Number><Name>Store setting</Name><Description>Node stores the client setting and applies it at restart</Description><Status>finished</Status></Item></Items></Implementation></Step><Step><Number>2</Number><Name>Lower budget</Name><Description>Client lowers the transaction budget of each peer's DOS monitor</Description><Committed>true</Committed><Implementation><Name>Lower budget</Name><Repository>C:\Users\reto\source\repos\BTokenCore</Repository><Solution># Context
+
+The DOS monitor of TXMessage counts the bytes of every transaction a peer delivers, requested or pushed. It drains 1 MB every 10 minutes and disconnects the peer once its level exceeds MAX_LEVEL_DOS, 2 MB. A full node announces at most 1 MB of transactions per 10 minutes to each peer, as ThrottleTXAnnouncedToPeer in PeerBToken limits it, and InvMessageBToken requests every announced transaction that is not in the TX pool.
+
+Lowering a client's DOS monitor alone would disconnect honest peers, because an honest peer may announce up to 1 MB per 10 minutes to the client and the client requests all of it. And if every node merely sent each peer an eighth of its transactions, the eighths a node receives from its eight peers would overlap, since every node ranks transactions by fee the same way, and the node would see only about two thirds of the transactions.
+
+# Decided design
+
+A node tells each peer, through the new message rangetx, which range of transaction hashes it wants, and the peer announces to it only the transactions whose hashes lie in that range. A client splits the hash space evenly over the peers it currently has, and sends each peer its range again whenever a peer connects or leaves, so that together they cover every transaction with about 1 MB per 10 minutes. A full node sends no rangetx for now, so its peers keep announcing the whole range to it; narrower or overlapping ranges for a full node under overload follow in a later plan.
+
+A client expects about the same volume of transactions from each peer, so a peer that withholds its whole range stands out. A peer that drops single transactions at normal volume goes unnoticed until they appear in blocks; this weakness is accepted, because for a client it costs little more than a few missed fees.
+
+The DOS monitor of TXMessage of each peer scales with the share of the hash space in the range the node sent that peer: with an eighth, it drains an eighth of 1 MB every 10 minutes and allows a maximum of twice that. Without the scaling, each of eight peers could still make a client download 1 MB.
+
+Every node disconnects a peer that delivers a transaction the node did not request, because honest BToken nodes never push transactions. This ends pushing as a way to make a client download transactions.
+
+# Item Add ranges
+
+A range is given by a start and an end, both UInt32 and both inclusive, compared with the first four bytes of a transaction's hash read as a UInt32 through BitConverter. The whole range runs from 0 to UInt32.MaxValue.
+
+The new class RangeTXMessage in BToken/Network/Messages, modeled on FeeFilterMessage, has the command "rangetx", a payload of 8 bytes with the start and the end, and the same DOS monitor values as FeeFilterMessage. Its static method SendRangeTX sends a range, and Run checks the payload length as FeeFilterMessage does and stores the range in the peer. PeerBToken registers it in MessagesByCommand.
+
+PeerBToken gets the range received from the peer, the whole range by default, and the range sent to the peer, also the whole range by default. QueueTXForRelay in NetworkBToken queues a transaction for a peer only when its hash lies in the range received from that peer. InvMessageBToken requests only transactions whose hashes lie in the range sent to the peer and ignores the others, because an honest peer may still announce transactions queued before the range changed.
+
+A client computes the range of each peer in RelayTXs of PeerBToken, as it does with the fee filter: the peer's index among the Peers of the network and the count of Peers give its even share of the hash space, the last peer's range ending at UInt32.MaxValue. When the computed range differs from the range sent, the client sends it with SendRangeTX and stores it as the range sent. Sending a range also scales the DOS monitor of TXMessage of that peer to the range's share as the decided design says. DOSMonitor gets a method that sets its maximum level and its drain per 10 minutes after draining the level, so that the level reached is kept.
+
+# Item Refuse pushes
+
+TXMessageBToken.Run throws a ProtocolException when the delivered transaction's hash is not in HashesTXRequested of the peer, after parsing the transaction and before adding it to the TX pool.</Solution><Items><Item><Number>1</Number><Name>Add ranges</Name><Description>Peers announce only transactions within the hash range each requests</Description><Status>finished</Status></Item><Item><Number>2</Number><Name>Refuse pushes</Name><Description>Node disconnects a peer that delivers an unrequested transaction</Description><Status>finished</Status></Item></Items></Implementation></Step><Step><Number>1</Number><Name>Add client</Name><Description>Client refuses inbound connections and serves only its own data</Description><Committed>true</Committed><Implementation><Name>Add client</Name><Repository>C:\Users\reto\source\repos\BTokenCore</Repository><Solution># Context
+
+The step changes only the BToken network. The Bitcoin network keeps serving as before, because the plan defers its client mode. NetworkBToken sets the client flag under Android, and the later step for the GUI's Network view lets the user change it.
+
+An honest full node requests a block from an inbound peer only when that peer announced the block's header, as CanDeliverBlock in PeerBToken shows, and never requests compact blocks or account segments from an inbound peer, as TryRequestItemNext in BlockMessageBToken shows. A client, being inbound to all its peers, is therefore asked only for what it announced.
+
+# Item Add client
+
+Configuration gets the field IsClient, false by default. Network.Start starts the inbound peer connector only when IsClient is false.
+
+Network gets the set HashesOwn, guarded by LOCK_Peers, which holds the hashes of the node's own transactions and of the blocks it mined itself. It needs no pruning, because a node's own transactions and mined blocks are few.
+
+NetworkBToken.SendTX adds the transaction's hash to HashesOwn, because every transaction passed to SendTX is the node's own, from the RPC server or the Miner. TXMessageBToken.Run calls QueueTXForRelay only when IsClient is false, so that a client never announces a transaction it only received.
+
+Network.HandleBlockInserted announces a block's header, when its parent is the newest, only when IsClient is false or the virtual method IsBlockMinedOwn returns true for the block; a client then adds the block's hash to HashesOwn before announcing it. IsBlockMinedOwn returns false in Network. NetworkBToken overrides it: a block is mined by the node itself when it has transactions and an output of its coinbase, the first transaction, is a TXOutputP2PKH whose IDAccount BlockchainBToken.MinerBToken.Wallet owns according to IsKeyOwned. The coinbase decides ownership instead of BlocksMinedAwaitingAnchor, because the Miner deletes the block from that collection while inserting it, before OnBlockInserted fires.
+
+In GetDataMessage.Run a client answers a request for a transaction or a block only when its hash is in HashesOwn, and otherwise sends notfound as for a missing item, so that no peer waits for the answer. GetDataMessageBToken.ServeInventoryToken of a client answers every request for a compact block or an account segment with notfound.</Solution><Items><Item><Number>1</Number><Name>Add client</Name><Description>Client refuses inbound, relays nothing received, serves only own data</Description><Status>finished</Status></Item></Items></Implementation></Step></Steps></Plan>

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Persist the budget and stop the node with the app</Name><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Description># Goal
+The budget of the converter survives a restart of the node, so the converter form offers the last budget again after the GUI was closed and restarted. On every platform the miner runs only while the app is open, so a closed app never keeps spending the operator's Bitcoin funds.
+
+# Context
+The desktop GUI kills the ConsoleHost it started when it closes, on purpose, so that closing the GUI stops the miner. That stays as it is. The Miner of BTokenCore holds its Budget only in memory and sets it in StartMining, so a node restart loses it.
+
+# Stored budget
+The Miner stores its Budget whenever StartMining sets it, and loads the stored Budget when the node starts. The miner's snapshot already reports the budget, and the GUI already reads it back as BudgetNode and prefills the converter form with it, so the GUI needs no change.
+
+# Miner start
+Loading the stored Budget does not start the miner. After a node restart the miner stays stopped until Start is pressed in the converter form.
+
+# Android app lifetime
+On Android the node runs in the foreground service NodeService, so the miner keeps mining while the app is in the background, on the front screen or in the App Switcher. That stays as it is.
+
+When the operator removes the app from the App Switcher, NodeService learns it through OnTaskRemoved and stops the node, the miner and itself, so nothing keeps running after the app is closed.</Description><Subplans><Subplan><Number>2</Number><Name>Store budget</Name><Description>Miner stores Budget and loads it on start</Description><Implementation><Name>Store budget</Name><Solution># Existing settings store
+The Miner of BTokenCore, a nested class of BlockchainBToken in BToken\Miner.cs, already stores the automatic withdrawal in the LiteDB collection settingsMiner of the BToken database: the field SettingsStored holds the collection, the constructor reads the document with the id ID_WITHDRAWAL_AUTO through SettingsStored.FindById, SetWithdrawalAuto writes it through SettingsStored.Upsert, and StopWithdrawalAuto deletes it. The budget follows that pattern.
+
+# Stored budget
+The Miner gets a constant ID_BUDGET with the value "budget" next to ID_WITHDRAWAL_AUTO. StartMining, after its check that the budget is above zero and after setting Budget, upserts the document with the id ID_BUDGET and a field "budget" holding the Budget. The constructor, right after reading the automatic withdrawal, sets Budget from that document when SettingsStored.FindById(ID_BUDGET) finds it, reading the field with AsInt64.
+
+The constructor does not start the miner: TimerMining stays null, so the snapshot reports isMining false and the loaded budget until Start is pressed in the converter form. StopMining leaves the stored document in place, so the last budget survives a stop as well as a node restart. The GUI needs no change, because the snapshot already reports Budget and the GUI reads it as BudgetNode.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Stored budget</Name><Description>Miner upserts Budget in settingsMiner and loads it</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>1</Number><Name>Stop node</Name><Description>Stop Android node when app leaves switcher</Description><Implementation><Name>Stop node</Name><Solution># Current mechanism
+MainActivity starts NodeService with StartForegroundService in OnCreate. NodeService runs in the app's own process, as it declares no separate process, and its OnStartCommand calls StartForeground with an ongoing notification, starts the node once through the static TaskNode and returns StartCommandResult.Sticky. NodeService overrides neither OnTaskRemoved nor OnDestroy, so the node keeps running after the operator removes the app from the App Switcher.
+
+BTokenCore's Node has no stop mechanism: Node.Start runs the RPCServer loop forever, and Node disposes its LiteDatabase only in a ProcessExit handler. The desktop GUI likewise ends the node by killing the ConsoleHost process.
+
+# Removal stop
+NodeService overrides OnTaskRemoved, which Android calls when the operator removes the app's task from the App Switcher, as long as the service does not declare stopWithTask. The override calls StopForeground with StopForegroundFlags.Remove, so the notification disappears, then StopSelf, so Android does not regard the service as wanted any more, and then ends the app's process with global::Android.OS.Process.KillProcess(global::Android.OS.Process.MyPid()). Because the GUI, the node and the miner share that process, ending it stops everything at once; a graceful stop of the node is not needed, since the desktop GUI ends ConsoleHost the same way and the databases already survive that.
+
+# No restart
+OnStartCommand returns StartCommandResult.NotSticky instead of Sticky. With Sticky, Android restarts NodeService after it killed the process for memory, which runs a node without an open app. With NotSticky the node runs only while the app is open; opening the app again starts it through MainActivity as before. The miner does not start by itself after such a restart anyway, but the node would keep using network and battery without an app.</Solution><ImplementerItem>2</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Removal stop</Name><Description>End the process in OnTaskRemoved</Description><Committed>true</Committed><Status></Status></Item><Item><Number>2</Number><Name>No restart</Name><Description>NodeService returns NotSticky instead of Sticky</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan></Subplans></Plan>

@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Put The Cones In Front Of Their Chips</Name><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Description># Goal
+A click on a cone always reaches the cone itself, however full it is. The chips in a cone are no longer clickable; instead the view of a cone lists its chips, and each chip in that list is clickable.
+
+# Cone in front
+Every cone lies in front of its chips for clicks, so a click anywhere on the cone opens the cone's view, also when its chips heap up beyond the rim. The chips stay visible as they are, but they no longer react to clicks.
+
+# Bitcoin tank view
+The view of the Bitcoin tank, which opens on a click on its cone, gains a list of the chips in the cone, one entry per spendable output. Clicking an entry shows the transaction that created its output, as clicking a chip of the Bitcoin tank does today.
+
+# TX pool view
+The TX pool cone above the Bitcoin chain gets a view of its own, which opens on a click on the cone. It lists all anchor chips in the cone, and clicking an entry shows its anchor TX, as clicking an anchor chip in the cone does today.
+
+# BToken tank
+The BToken tank holds chip powder and no chips, so its view gains no list.</Description><Subplans><Subplan><Number>3</Number><Name>Cover Chips</Name><Description>Cones take every click, chips ignore clicks</Description><Implementation><Name>Cover Chips</Name><Solution># Scope
+This step makes every click on a cone reach the cone. It applies to the Bitcoin tank and the BToken tank, both drawn with ThemeCone, and to the anchor tank, drawn with ThemeTankAnchor, which replaced the TX pool cone of the master plan. All changes lie in ChainView.axaml.
+
+# Heaps ignore clicks
+The chips of a cone lie in an ItemsControl with the class heap, which lies on top of the Button that opens the view of the cone. The style ItemsControl.heap gains IsHitTestVisible False, so no chip in a cone reacts to clicks any more and every click falls through to that Button. The heap of the tank drops its local binding of IsHitTestVisible to Tank.IsFeedingConverter, which made only the chips of the Bitcoin tank clickable. TemplateChip and TemplateAnchor keep their Buttons with flyouts, because the anchors inside the blocks and the goods in flight use the same templates, and the anchors inside the blocks stay clickable.
+
+# Buttons keep their size
+Since every tank has an opaque cap, the chips always stay inside the cone, so the Buttons with OpenPanelCommand and OpenFormAnchorsCommand already cover every chip and keep their size. The caps themselves do not catch clicks, because their Panels are not hit test visible, which is why the heaps must ignore clicks.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Cone Clicks</Name><Description>Chips in the cones ignore clicks</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>2</Number><Name>List Anchors</Name><Description>Anchor tank view lists its anchors clickably</Description><Implementation><Name>List Anchors</Name><Solution># Scope
+This step gives the anchor tank, which replaced the TX pool cone of the master plan and now stands beside the Bitcoin tank, a view of its own that lists the Anchors of the Bitcoin chain. The anchor chips in the anchor tank stay clickable until the step that puts the cones in front of their chips.
+
+# Opening the view
+Blockchain gains the observable property IsFormAnchorsOpen with the RelayCommands OpenFormAnchors and CloseFormAnchors, after the pattern of IsFormConverterOpen in Mining, because the anchors belong to Blockchain.Anchors. The ContentControl tankAnchor in TemplateBlockchain of ChainView gets as content a Panel with a transparent, borderless Button stretched over the content area that calls OpenFormAnchorsCommand, followed by the heap ItemsControl, so that the anchor chips still lie on top of the Button for clicks, as the chips of the Bitcoin tank lie on top of its OpenPanelCommand Button.
+
+# The view
+A new UserControl AnchorsView, built like ConverterView, binds BlockchainBitcoin of MainViewModel and is visible while IsFormAnchorsOpen is true. MainWindow and MainViewMobile host it next to WithdrawalView and ConverterView. Its header holds the title Anchor tank and the Close button with CloseFormAnchorsCommand in the top right corner. Below lies a ScrollViewer of limited height with an ItemsControl over Anchors. Each entry is a Button stretched over the width that shows a small square in the BrushPair of the anchor, followed by the trimmed Hash of the anchor TX.
+
+# Shared flyout
+The flyout of an anchor chip in TemplateAnchor shows the title Anchor TX, the ReasonForNotGlowing when present and the TX with TemplateTX. This content moves into a DataTemplate TemplateFlyoutAnchor in the resources of App.axaml, next to TemplateTX, and both the flyout of the anchor chip and the flyout of an entry in AnchorsView show it through a ContentControl, so the chip in the cone and the entry in the list show the anchor TX the same way.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Anchor List</Name><Description>Anchor tank opens a view listing anchors</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>1</Number><Name>List Outputs</Name><Description>Bitcoin tank view lists its chips clickably</Description><Implementation><Name>List Outputs</Name><Solution># Scope
+This step adds the list of chips to the view of the Bitcoin tank, the WithdrawalView, which opens with OpenPanelCommand of the tank and shows Mining.WalletWithdrawal. The chips in the cone stay clickable until the step that puts the cones in front of their chips.
+
+# Chips belong to the tank
+The chips live today in Blockchain.Chips, while the WithdrawalView only knows the tank, Mining.Wallet. The chips stand for the content of the tank, so the collection Chips moves into Mining.Wallet, and Blockchain places its chips into Tank.Chips with the same logic as before. The chips ItemsControl of the tank in ChainView binds Tank.Chips. The flight of a consumed chip keeps the collection as Origin, which FindControl still finds by ItemsSource.
+
+# Chip data
+Chip gains Value, read from the value of its entry in outputsSpendable, so the list can show the amount of each output. LoadTX of Chip becomes a RelayCommand LoadTXCommand. The chip Button in TemplateChip calls it with Command instead of the Opening handler LoadTXFlyout, which goes away, so the chip in the cone and the entry in the list load the transaction the same way.
+
+# Shared templates
+TemplateField, TemplateEntry and TemplateTX move from the resources of ChainView into the resources of App.axaml, because the WithdrawalView needs TemplateTX as well. ChainView keeps using them through StaticResource.
+
+# List in the view
+The WithdrawalView gains below the funds a section Outputs with an ItemsControl over WalletWithdrawal.Chips in a ScrollViewer of limited height, visible only when WalletWithdrawal.IsFeedingConverter is true, which holds only for the Bitcoin tank, so the BToken tank's view gains no list. Each entry is a Button stretched over the width that shows the hash of the transaction, trimmed, and the value in satoshis. Its Command is LoadTXCommand, and its Flyout shows the title Output TX and the TX with TemplateTX, as the chip flyout does.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Output List</Name><Description>Tank owns its chips and lists them</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan></Subplans></Plan>

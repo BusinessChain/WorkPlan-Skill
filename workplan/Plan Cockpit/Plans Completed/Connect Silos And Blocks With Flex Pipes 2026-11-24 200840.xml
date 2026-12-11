@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Connect Silos And Blocks With Flex Pipes</Name><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Description># Goal
+The tubing of the chain view becomes a closed system. White flexible pipes connect the silos with the tip blocks, plugged into their ports with plugs like the head jacks in the film Matrix, and the chips that pass between a silo and a block travel through these pipes instead of flying freely.
+
+# Flex pipes
+Three flex pipes exist: from the bottom port of the TX pool cone to the top port of the Bitcoin tip block, from the bottom port of the Bitcoin tip block to the top port of the cap of the Bitcoin tank, and from the bottom port of the BToken tip block to the top port of the cap of the BToken tank. The shelf of mined blocks above the BToken chain is no silo and gets no pipe.
+
+A flex pipe is white and does not run in a straight line: it hangs in a gentle bend with some slack, so that its plugs can be pulled out of a port and pushed into another one.
+
+# Plugs
+Both ends of a flex pipe carry a plug in the style of the Matrix head jack: a metal plug body with a ribbed sleeve, whose tip fits into the bore of a port.
+
+# Unplug and plug
+When a new block becomes the tip of a chain, the pipes of that chain unplug from the old tip block before the blocks slide, and plug into the new tip block after the slide, both as animations. This applies as well to a tip block that flies in from the shelf of mined blocks.
+
+# Chips through the pipes
+A chip that passes between a silo and the tip block travels through the flex pipe that connects them: an anchor chip from the TX pool cone into the tip block, and a chip that arrives from the tip block in a tank. Since such chips no longer fly freely, they no longer pass through the caps of the tanks. Flights from or into other blocks stay as they are.</Description><Subplans><Subplan><Number>3</Number><Name>Pipe Chips</Name><Description>Chips travel through the flex pipes</Description><Implementation><Name>Pipe Chips</Name><Solution># Scope
+This step changes StartFlight and FlexPipe in ChainView.axaml.cs. Two kinds of flights pass between a silo and the tip block and now run through the flex pipe that connects them: an anchor chip that moves from the TX pool cone into the tip block, and a chip that arrives in a tank from the tip block, a funding chip of the Bitcoin tank or a chip of the BToken tank that bursts into powder. Every other flight keeps its way, among them the flights from and to the converter and the anchor chips in the anchor pipe.
+
+# Recognising a pipe flight
+StartFlight awaits TaskSlideBlocks before it looks for the destination, so the pipes are plugged into the new tip by then. A flight is an anchor into the tip when the good is an Anchor whose Origin is the Anchors collection of the TX pool and the Anchors of the last block of Blocks contain it. A flight is a chip from the tip when the good is a Chip whose Origin is the last block of Blocks. The first takes the pipe of the chain whose tip lies at its lower end, the second the pipe whose tip lies at its upper end, so FlexPipe makes its flag IsTipUpper public, like Chain. A pipe is found by its Chain showing the blockchain of the flights ItemsControl.
+
+# Route
+FlexPipe stores the start and the end of its tube when it places them, and gains the method TraceRoute, which returns the contact point at the upper port, the points of its tube geometry sampled with SampleRoute, and the contact point at the lower port, in the coordinates of CanvasPipes, or an empty list while the pipe is not placed. StartFlight translates these points into the flights ItemsControl.
+
+A route in StartFlight becomes a list of points spaced evenly at SPACING_ROUTE, extended by a new helper ExtendRoute, which appends the sampled straight line from the last point to a given point. A pipe flight runs from its origin straight to the upper contact, along the tube to the lower contact, and straight to its destination. The anchor pipe flight uses the same helper for its last stretch. Every route through a pipe, the anchor pipe as well as a flex pipe, moves with LinearEasing at SPEED_PIPE, and a flight without a pipe keeps its straight line with CubicEaseInOut over SECONDS_FLIGHT.
+
+# Drawing order
+The flights lie in front of all chain content, so a chip in a flex pipe is drawn on top of the white tube and stays visible while it travels through it.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Piped Flights</Name><Description>Tip flights follow the flex pipe routes</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>2</Number><Name>Replug Pipes</Name><Description>Pipes unplug and replug on new tip</Description><Implementation><Name>Replug Pipes</Name><Solution># Scope
+This step changes ChainView.axaml.cs. When a new block becomes the tip of a chain, the pipes of that chain pull their plugs out of the old tip block, wait while the blocks slide, and push them into the new tip block. The chips travelling through the pipes belong to the next step.
+
+# Mechanism it builds on
+SlideBlocks runs when the tip extends, started by ExtendTip from ContainerPrepared of the new tip container. Its synchronous part shifts the sliding containers by offset with a TranslateTransform, so they still show at their old places, and its Task, stored in TaskSlideBlocks, holds back the flights until the slide ends. The new tip ends at the place of the old tip, so a plug pulled out of the old tip can be pushed straight back into the new one.
+
+The pipes are recomputed only in LayoutUpdated, and the render transforms of the slide trigger no layout pass. During the slide, the live port of the tip would moreover be the shifted new container. The pipe ends at the tip therefore need their own state during the replug.
+
+# Pipe state
+The tuples of Pipes become a nested private class FlexPipe in ChainView, because a pipe now carries mutable state besides its controls: the chain it belongs to, whether the tip lies at its upper or its lower end, the last contact points computed for both ends, whether its tip end is frozen, and the retraction of its tip plug from 0, plugged, to 1, pulled out. Its method Place computes the plugs and the geometry as PlacePipes does today, and PlacePipes calls it for every pipe. The class costs one type, and it replaces the six element tuple and the parallel state the replug would otherwise need.
+
+A frozen tip end keeps the last contact point instead of asking the live port. The plug at the tip end stands RETRACTION_PLUG, about 12, times the retraction away from its contact along its axis: upward for the plug entering the top port of the tip, downward for the plug entering the bottom port of the tip, where it thereby comes out from behind the floor of the cube. The pipe follows its plugs, so it shortens and its bow flattens while the plug is out.
+
+# Sequence
+SlideBlocks selects the pipes whose chain shows the blockchain of the ItemsControl and freezes their tip ends before it shifts the containers. It then animates their retraction from 0 to 1 over SECONDS_PLUG, about 0.3, before the blocks start to slide and the oldest block leaves. After the slide has reset the render transforms, it unfreezes the tip ends, so they take the ports of the new tip, and animates the retraction back to 0. TaskSlideBlocks therefore covers unplugging, sliding and plugging, and the flights wait for all of it. The sequence is the same for a tip block that flies in from the shelf of mined blocks.
+
+# Animation
+The retraction is no Avalonia property, so a small loop animates it: it sets the eased retraction from the elapsed time, calls Place of the pipes and awaits Task.Delay of about 16 milliseconds until SECONDS_PLUG has passed, and finally sets the end value. The easing is a smooth step, so the plugs start and stop softly.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Pipe Replug</Name><Description>SlideBlocks unplugs and replugs the tip pipes</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>1</Number><Name>Plug Pipes</Name><Description>White flex pipes join silos and tips</Description><Implementation><Name>Plug Pipes</Name><Solution># Scope
+This step draws the three flex pipes with their plugs, plugged into the current tip blocks, in ChainView.axaml and ChainView.axaml.cs. The unplug and plug animation and the chips travelling through the pipes belong to later steps, which build on the pipe geometry of this step.
+
+# Pipes follow the ports
+The ports lie in different templates and grid rows, and the offsets between silo and tip block differ between the Bitcoin and the BToken chain, because only the Bitcoin blocks and tank are lowered. The later unplug animation moves the pipe ends as well. A pipe is therefore not drawn with fixed coordinates but computed in code from the positions of the two ports it connects.
+
+Every pipe runs from a port that faces down to a port that faces up: from the bottom port of the TX pool cone to the top port of the Bitcoin tip block, from the bottom port of the Bitcoin tip block to the cap port of the Bitcoin tank, and from the bottom port of the BToken tip block to the cap port of the BToken tank. So every pipe has a plug pointing up at its start and a plug pointing down at its end.
+
+# Finding the ports
+The receptacles in the templates get classes: in ThemeCone the cap port portTop and the bottom port portBottom, in ThemeCube the top port portTop and the bottom port portBottom. The TX pool cone gets the class pool and the tank cone the class tank, and the ContentControl of the BToken chain gets the name ContentBlockchainBToken, like ContentBlockchainBitcoin. The tip block is the last container of the ItemsControl with the class blocks of a chain. A port is looked up among the visual descendants of its owner and counts only when it is effectively visible, so the BToken chain, whose TX pool cone is hidden, gets no upper pipe.
+
+The bore of a port lies at 8, 4.2 in the coordinates of ThemeReceptacle. TranslatePoint into the pipe canvas includes the render transform, so the same point gives the bore of the flipped bottom port of a cone as well.
+
+# Drawing
+A Canvas CanvasPipes, not hit test visible, becomes the first child of the panel that holds the chains and the flights in ChainView, so the pipes lie behind all chain content. The ports therefore cover the plug tips, which look inserted, and the opaque bottom face of a cube hides the part of a plug that lies under it, as the plug enters the cube from below.
+
+Each pipe consists of two Paths on the same geometry, a grey outline stroke of 8 and a white stroke of 6, and two plugs. A plug is a TemplatedControl with a new ControlTheme ThemePlug of 10 by 16, pointing down with its tip at the bottom centre: a metal sleeve with three ribs, a darker collar and a narrower tip, in the metal gradients of the receptacle. The plug at the start is flipped with a ScaleTransform of minus 1 in y to point up.
+
+# Geometry
+ChainView creates the pipes once in its constructor and recomputes them in a handler of LayoutUpdated, setting the geometry only when it changed, so a new tip block, which brings a new container and a layout pass, moves the pipes to it. A plug pointing down stands with its tip on the bore of the lower port and the pipe leaves its top centre, 16 above the bore; a plug pointing up stands with its tip on the bore of the upper port and the pipe leaves its bottom centre, 16 below. Between these two points the pipe is a cubic Bezier whose control points lie 14 along the plug directions and 18 to the right, so it hangs in a gentle bend with slack. A pipe whose ports are not both found is hidden.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Flex Pipes</Name><Description>ChainView draws pipes between ports with plugs</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan></Subplans></Plan>

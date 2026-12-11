@@ -1,0 +1,169 @@
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Build WalletGUI</Name><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Description># Problem
+
+The plan "Move own transactions out of Blockchain" took the operator's own payments out of the node: Node.SubmitTXBToken forwards a raw payment arriving through RPCServer to SendTX of NetworkBToken, which adds it to the TX pool and queues it for relay, and nothing stores it. A payment therefore is no longer resent after a restart of the node, and it reaches only the BToken peers connected when it is relayed, because no node announces its TX pool to a newly connected peer. No part of the GUI creates payments yet, and the BToken balance of the operator's keys still comes from GetBalanceWallet of BlockchainBToken, reported as "balanceWallet" in its snapshot.
+
+# Responsibilities
+
+The Wallet of BTokenGUI, the model Wallet beside Blockchain, Miner and Network, owns the operator's payments. It orders them through RPCServer, stores them, and runs its own worker that sends its payments again that are not in the BToken chain, for example after a restart of the node, when a payment was sent while no peer was connected, or when a rollback removed the block holding a payment. It also shows the BToken balance of the operator's key, so that GetBalanceWallet and "balanceWallet" leave BlockchainBToken and BalanceWallet leaves BTokenGUI/Models/Blockchain.cs.
+
+# Architecture
+
+The Wallet lives in BTokenGUI, which stays a pure RPC client of the node. The node offers a comprehensive RPC interface: the Wallet orders a payment as a JSON object through createTXBTokenUnsigned, and the node keeps the core logic, building the TXBToken from it, including the account state of the paying key such as its nonce and the height at which its account was created. The node returns the unsigned payment and the data to be signed, the Wallet signs it with the operator's key and hands the unsigned payment and the signature back to the node through submitTXBTokenSigned for broadcasting.
+
+Both the node and the Wallet sign through one signer module, BTokenSigner, a separate project that BTokenCore and BTokenGUI both reference. Apart from this module the solution stays as it is.
+
+# Payments and balance
+
+The Wallet keeps its own database, in which it stores permanently every transaction that concerns the operator's key.
+
+Whenever a new BToken block arrives, the Wallet checks which of its stored payments are in the current BToken chain, and its worker sends again every stored payment that is not. Because the node keeps full blocks only in a window below the tip, the check uses the confirmed account of the operator's key: a payment is in the chain when the account has the payment's HeightAccountCreated and a nonce above the payment's nonce. A rollback therefore needs no rule of its own: a payment whose block was rolled back is no longer in the chain and is sent again.
+
+The Wallet obtains the BToken balance of the operator's key by querying the node through the RPC interface.
+
+# Keys
+
+The Miner holds its own keys, those of the wallet of BlockchainBitcoin, which funds the anchors, and those of the wallet of BlockchainBToken, which receives the coinbase. The operator does not deal with them except for keeping a backup in a safe place: the RPC interface offers a backup of the Miner's keys and an import of keys into the Miner.
+
+The operator's key is another key that lives only in the Wallet. Its backup is combined with the backup of the Miner's keys.
+
+The operator moves the Miner's revenue into the Wallet by ordering the Miner, through the RPC interface, to make a BToken payment to the operator's key. A Miner key is not handed over to the Wallet, because the Wallet holds a single key and a handed-over key would stay in the Miner, which could keep receiving coinbases on it.
+
+The wallet of BlockchainBToken already reuses its receiving address and generates a new key only when the account of that address does not exist yet and its segment is full, so a backup of the Miner's keys rarely goes stale and no service is needed that periodically empties the Miner's revenue.
+
+# Miner funding
+
+The operator holds no Bitcoin wallet in the GUI: the operator sends bitcoin from an external Bitcoin wallet straight to the receiving address of the wallet of BlockchainBitcoin, whose owned outputs AnchorerBitcoin reports as "funds" in the snapshot of the Miner. The GUI's Bitcoin wallet panel is therefore removed.
+
+That receiving address is data of the Miner, so the snapshot of the Miner reports it beside "funds" and the miner panel shows it, since the Bitcoin wallet panel was the only place that showed it.
+
+# Miner panel
+
+The miner panel no longer shows AgeHeaderTipParent, the text saying how many minutes old the header tip of the parent chain is, because the operator reads the time of the newest Bitcoin block from the block list of the Bitcoin panel. AgeHeaderTipParent leaves BTokenGUI/Models/Miner.cs and ChainView.axaml, "secondsAgeTipParent" leaves the snapshot of the Miner, and GetSecondsAgeHeader, which only that field uses, leaves Blockchain, BlockchainBitcoin and BlockchainBToken.
+
+# Open decisions
+
+Whether and how the GUI shows the transactions the Wallet stores, which no view lists yet.
+
+Where the GUI shows the BToken balance of the Miner's coinbase keys, which no view shows since "balanceWallet" left the snapshot of BlockchainBToken.</Description><Subplans><Subplan><Number>7</Number><Name>Transfer Revenue</Name><Description>Move Miner revenue into the Wallet</Description><Implementation><Name>Transfer Revenue</Name><Solution># Mechanism
+
+The Miner's BToken revenue lies on the accounts of the keys of Wallet of BlockchainBToken, the coinbase keys. TXPool.LoadAccountPending of BlockchainBToken returns the account of a key after the payments waiting in the TX pool, with its balance after rent. CreateTXBTokenUnsigned of BlockchainBToken, added by the payment RPC, builds an unsigned TXBToken for a key from that account. TXBToken.Serialize signs a TXBToken with a Wallet of BTokenCore over IDToken and the unsigned TXRaw and appends the signature. NetworkBToken.SendTX parses, verifies and adds a signed payment to the TX pool and queues it for relay.
+
+# Node
+
+Wallet of BTokenCore gains GetHash160sKey, which returns the account IDs of its keys. BlockchainBToken gains CreateTXsRevenueMiner with the target account ID and the fee: for every key of its Wallet whose pending account holds more than the fee, it builds one payment with CreateTXBTokenUnsigned, a single TXOutputP2PKH of the balance minus the fee to the target, and signs it with Serialize, so the account is spent to zero. Node gains TransferRevenueMiner, which RPCServer calls for the new method "transferRevenueMiner" with the params "address" and "fee". Under BlockchainBToken.RunLocked it decodes the address with Base58CheckToBinary, calls CreateTXsRevenueMiner and passes every payment to NetworkBToken.SendTX. Its result holds "countPayments" and "value", the sum of the values paid to the target.
+
+These payments are signed by the node with the Miner's keys and are not stored by the Wallet of BTokenGUI as its own payments, so its worker does not resend them. The Wallet stores them as incoming transactions once its block scan finds them in a block. When such a payment gets lost before it is mined, for example by a restart of the node, the operator orders the transfer again, which builds a payment from the then current account.
+
+# Wallet
+
+WalletView gains, below the payment fields, a button "Transfer Miner revenue", which uses the fee of the payment fields. Its command TransferRevenueMiner in the Wallet requests transferRevenueMiner with the Wallet's Address and FeePayment and writes into StatePaymentLast how many payments of which total value the Miner sent, or the error of the node.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Transfer Revenue</Name><Description>Miner pays its coinbase balances to Wallet</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>6</Number><Name>Backup Keys</Name><Description>Combined backup and import of all keys</Description><Implementation><Name>Backup Keys</Name><Solution># Mechanism
+
+The Miner's keys live in two instances of Wallet of BTokenCore, Wallet of BlockchainBitcoin, which funds the anchors, and Wallet of BlockchainBToken, which receives the coinbase. Each keeps its private keys as decimal strings, one per line, in its file WalletBitcoin/wallet or WalletBToken/wallet below the working directory of the node, and loads all of them at start; SetKey makes the key it sets the receiving key. AddKeyGenerated appends a new key to the file. The Wallet of BTokenGUI keeps the operator's key as decimal string in WalletGUI/key below LocalApplicationData.
+
+# Backup
+
+The node gains the method "getKeysMiner", which returns "bitcoin" and "bToken", the private keys of the two Wallets of the node in decimal form. Wallet of BTokenCore gains GetKeysPrivate, which returns its keys in the order of its file, and Node calls it for both Wallets under BlockchainBToken.RunLocked. The RPCServer listens only on 127.0.0.1, so only processes on the operator's machine reach the method.
+
+WalletView gains a button "Backup". Its click handler in the code-behind of WalletView asks the StorageProvider of its TopLevel for a file to save, because only a view reaches the file picker, which works on desktop and on Android alike. It writes the text that the new method CreateBackup of the Wallet of BTokenGUI returns: a JSON object with "wallet", the operator's key, and "minerBitcoin" and "minerBToken", the keys getKeysMiner returns. A text in WalletView shows where the backup was written or the error.
+
+# Import
+
+The node gains the method "importKeysMiner" with the params "bitcoin" and "bToken". Wallet of BTokenCore gains AddKey, which sets a key that it does not own yet and appends it to its file, and AddKeyGenerated calls AddKey with Crypto.GenerateKeyPrivate instead of repeating that code. Node calls AddKey for every key under BlockchainBToken.RunLocked. An imported key thereby becomes the receiving key of its Wallet.
+
+The Bitcoin outputs of an imported Bitcoin key appear in "funds" of the Miner only for blocks that AnchorerBitcoin scans after the import, because it records owned outputs only while it inserts a block. Outputs created earlier appear only after the Bitcoin database is rebuilt, as on 21 November. The BToken balance of an imported key is immediate, because it is read from the accounts.
+
+WalletView gains a button "Import". Its click handler opens a backup file through the StorageProvider and passes its text to the new method ImportBackup of the Wallet. ImportBackup requests importKeysMiner with the Miner's keys of the backup and replaces the operator's key with the backup's key when it differs. Because the Wallet has a single key, it refuses that replacement while the current key has a balance above zero or stored transactions, so no key with funds is lost. The key replacement writes the key file, sets KeyPrivate, KeyPublic and Address, which therefore becomes an observable property, and drops HeightScannedLast, so the Wallet scans the stored blocks of the node again for the imported key's transactions; heights outside the node's window return null and are skipped. The constructor and ImportBackup share the derivation of KeyPublic and Address from the private key in one method.</Solution><ImplementerItem>2</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Backup Keys</Name><Description>Wallet saves its and Miner keys file</Description><Committed>true</Committed><Status></Status></Item><Item><Number>2</Number><Name>Import Keys</Name><Description>Wallet restores keys from a backup file</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>5</Number><Name>Add Payments</Name><Description>Wallet orders, stores and resends its payments</Description><Implementation><Name>Add Payments</Name><Solution># Mechanism
+
+The node keeps full BToken blocks only in BlocksStored, a window of COUNT_MAX_BLOCKS_STORED blocks below the tip, and prunes older ones, and it has no index of transactions by hash outside the TX pool. Whether a payment of the Wallet is in the current BToken chain is therefore decided by the account of its key, not by searching blocks: a payment carries HeightAccountCreated and Nonce of the paying account, and the account applies payments strictly in nonce order. A stored payment is in the chain exactly when the confirmed account of the key, the state after the tip, has the same HeightAccountCreated and a Nonce above the payment's nonce. When the account has another HeightAccountCreated or does not exist, the payment can no longer enter the chain and is history. After a rollback the account's nonce drops again, so the same rule sends the payment again without a rule of its own.
+
+The transactions that pay the operator's key are found in the blocks themselves. GetBlock of BlockchainBToken returns a stored block by hash, and Parser.ParseBlock with verifySignatures false yields its TXs, the coinbase included.
+
+# Database
+
+BTokenGUI gains the package LiteDB 5.0.21, the version BTokenCore uses, as PackageVersion in Directory.Packages.props and PackageReference in BTokenGUI.csproj. The Wallet opens WalletGUI/wallet.db beside its key and stores every transaction concerning its key as a BsonDocument in the collection "transactions", with the TX hash as id, so no new class is needed. A document holds the hash, the paying address, the fee, the outputs with address and value, and the height of its block, 0 while unconfirmed. Documents of the Wallet's own payments additionally hold tXUnsigned, signature, nonce and heightAccountCreated. A document in the collection "state" holds HeightScannedLast, the height up to which the Wallet scanned the blocks.
+
+The Wallet keeps its private key as a field, because it now signs.
+
+# Ordering a payment
+
+The result of createTXBTokenUnsigned gains "hash", "nonce" and "heightAccountCreated" of the built TXBToken, the hash written with Convert.ToHexString like the other fields, so the Wallet stores a payment without knowing the layout of a TXBToken. WalletView gains text boxes for address, value and fee and a button "Send". Its command in Wallet requests createTXBTokenUnsigned with the Wallet's compressed public key as hex, signs "dataToBeSigned" with Crypto.GetSignature, stores the payment and requests submitTXBTokenSigned. A text below the button shows the outcome or the error message of the node.
+
+# Resending payments
+
+The node gains the method "getAccount" with the param "address", which returns null while Synchronizer.IsAccountsAtTip is false or the account does not exist, and otherwise "heightAccountCreated" and "nonce" of Accounts.LoadAccountNext, the confirmed state without the TX pool. The new GetAccount of BlockchainBToken does this under RunLocked, like GetBalanceAccount.
+
+MainViewModel passes the hash of the BToken tip of each snapshot to the Wallet. When the tip changed, including the first snapshot after the GUI started, the Wallet requests getAccount and requests submitTXBTokenSigned again for every stored own payment with the account's heightAccountCreated and a nonce of at least the account's nonce. An error of the node for such a resend, such as a payment already in the TX pool, does not stop the others.
+
+# Storing incoming transactions
+
+The node gains the method "getTXsAccount" with the params "address" and "height". The new GetTXsAccount of BlockchainBToken takes the header at that height on the current chain, loads its block with GetBlock, returns null when the block is outside the window, parses it and returns the TXs whose source account or one of whose outputs is the account, each with hash, paying address, fee, outputs and the hash of the block.
+
+When the tip changed, the Wallet requests getTXsAccount for every height from HeightScannedLast plus one up to the tip and upserts the returned TXs with their height, so its own confirmed payments get their height too. When the tip is below HeightScannedLast after a rollback, HeightScannedLast drops to the tip. A new Wallet sets HeightScannedLast to the tip height of its first snapshot, because a freshly generated key has no history.</Solution><ImplementerItem>3</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Order Payments</Name><Description>Wallet signs, stores and submits ordered payments</Description><Committed>true</Committed><Status></Status></Item><Item><Number>2</Number><Name>Resend Payments</Name><Description>Worker resends own payments missing from chain</Description><Committed>true</Committed><Status></Status></Item><Item><Number>3</Number><Name>Store Incoming</Name><Description>Wallet scans blocks for transactions paying it</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>4</Number><Name>Add WalletGUI</Name><Description>WalletGUI key, balance query replacing balanceWallet</Description><Implementation><Name>Add WalletGUI</Name><Solution># Base58 addresses
+
+The WalletGUI shows the address of the operator's key, and BTokenGUI references only BTokenSigner, not BTokenCore. The address coding sits today in ByteArrayExtensionMethods of BTokenCore: BinaryToBase58Check, which writes a Base58Check address with version byte 0x00, and Base58CheckToBinary, which the payment RPC added. BinaryToBase58Check computes with the BigInteger of BouncyCastle, which BTokenCore since the step that extracted the signer only receives indirectly through its reference to BTokenSigner.
+
+Both methods move with the constants ALPHABET_BASE58 and LENGTH_CHECKSUM_BASE58 unchanged into Crypto of BTokenSigner. They stay extension methods, which Crypto allows as a static class, so their callers in BTokenCore, Wallet, PoolTXBToken and Node, keep their syntax through the global using of BTokenSigner. No new class is needed, and BouncyCastle is thereby used only inside BTokenSigner.
+
+# Balance query
+
+Node gains GetBalanceAccount, which RPCServer calls for the new method "getBalanceAccount" with the param "address". Under BlockchainBToken.RunLocked it calls the new GetBalanceAccount of BlockchainBToken with Base58CheckToBinary of the address. Like GetBalanceWallet today, that method returns null while Synchronizer.IsAccountsAtTip is false, and otherwise the Balance of TXPool.LoadAccountPending of the account ID, or 0 when the account does not exist. The result is that value, so the WalletGUI shows the same pending balance the wallet panel shows today.
+
+# WalletGUI
+
+BTokenGUI.csproj references BTokenCore/BTokenSigner/BTokenSigner.csproj. The new model WalletGUI in BTokenGUI/Models/WalletGUI.cs, an ObservableObject, holds the operator's key. It keeps the private key as decimal string, the format of Wallet in BTokenCore, in the file WalletGUI/key below Environment.SpecialFolder.LocalApplicationData, and generates it with Crypto.GenerateKeyPrivate when the file does not exist. From the key it derives the observable property Address, Crypto.ComputeHash160 of Crypto.GetKeyPublic written with BinaryToBase58Check, and it holds the observable property Balance.
+
+MainViewModel exposes the WalletGUI as a property. PollNode, after each snapshot, requests "getBalanceAccount" with the Address and posts the result to Balance on the UI thread, as "unknown while the accounts synchronize" when it is null, the text BalanceWallet uses today.
+
+The new view WalletView.axaml with its code-behind, like the other views, shows a panel "Wallet" with the address and the balance. MainWindow.axaml places it as a fourth column of its grid, and MainViewMobile.axaml as a fourth tab "Wallet".
+
+# Removing balanceWallet
+
+The balance of the operator's key now comes from the WalletGUI, so GetBalanceWallet and the entry "balanceWallet" leave BlockchainBToken, BalanceWallet with its assignment leaves BTokenGUI/Models/Blockchain.cs, and the line "Balance" leaves the wallet panel of ChainView.axaml. That panel keeps showing the receiving address of the wallet of BlockchainBToken, the coinbase address of the Miner, because the Miner's keys are the topic of a later step.</Solution><ImplementerItem>3</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Move Base58</Name><Description>Move Base58 address coding into BTokenSigner</Description><Committed>true</Committed><Status></Status></Item><Item><Number>2</Number><Name>Add WalletGUI</Name><Description>Operator key, address and queried balance panel</Description><Committed>true</Committed><Status></Status></Item><Item><Number>3</Number><Name>Remove BalanceWallet</Name><Description>Drop balanceWallet from node and chain view</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>3</Number><Name>Add PaymentRPC</Name><Description>Node builds payments from JSON, accepts signatures</Description><Implementation><Name>Add PaymentRPC</Name><Solution># Mechanism
+
+A BToken payment is a TXBToken: KeyPublic of the paying key, HeightAccountCreated and Nonce of the paying account, Fee, the TXOutputs as TXOutputP2PKH, and LockTime, which matters only for token anchors and stays 0 for a payment. SerializeUnsigned writes these fields into TXRaw. The signature covers IDToken of BlockchainBToken followed by that unsigned TXRaw, and Serialize appends the length of the signature and the signature itself. The parser of NetworkBToken.SendTX expects exactly this layout and verifies the signature.
+
+The account state comes from TXPool.LoadAccountPending of BlockchainBToken, which returns the account of a key after the payments already waiting in the TX pool, so a second payment ordered before the first is mined gets the next nonce. It returns null when the account does not exist.
+
+# Building a payment
+
+Node gains CreateTXBToken, which RPCServer calls for the new method "createTXBToken" with the params "keyPublic", the compressed public key of the paying key as hex, "fee" in satoshis, and "outputs", an array of objects with "address" and "value". Under BlockchainBToken.RunLocked the node loads the pending account of Crypto.ComputeHash160 of the key, throws when it does not exist, builds the TXBToken with the account's HeightAccountCreated and Nonce, one TXOutputP2PKH per output and LockTime 0, and calls SerializeUnsigned.
+
+The result holds "tXUnsigned", the unsigned TXRaw, and "dataToBeSigned", IDToken followed by the unsigned TXRaw, both as hex written with Convert.ToHexString, not with the extension ToHexString, which reverses the bytes. The WalletGUI signs "dataToBeSigned" with Crypto.GetSignature of BTokenSigner, which hashes it with SHA-256 itself.
+
+The addresses arrive as Base58Check strings, the format BinaryToBase58Check of ByteArrayExtensionMethods writes. ByteArrayExtensionMethods gains the inverse Base58CheckToBinary, which decodes the string, checks the version byte 0x00 and the four checksum bytes of Crypto.ComputeHash256 and returns the 20 bytes of the account ID, throwing on a malformed address. It belongs to the item that builds the payment, because nothing else uses it.
+
+# Submitting a payment
+
+The method "submitTXBToken" and Node.SubmitTXBToken take the unsigned payment and the signature instead of the raw signed payment: the params become "tXUnsigned" and "signature", both hex, and the node appends the length byte and the signature to the unsigned TXRaw, the layout Serialize writes, before it passes the result to NetworkBToken.SendTX as today. The WalletGUI thereby never writes the layout of a TXBToken itself.
+
+Test_SubmitTXBToken of TestRPCServer in BTokenCore-Testbench calls Node.SubmitTXBToken and the method "submitTXBToken" with TX_RAW_INVALID and adapts to the two params. The testbench does not build at present because of earlier changes of BTokenCore that it does not follow, so this adaptation cannot be verified by a build there.</Solution><ImplementerItem>2</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Add CreateTXBToken</Name><Description>RPC builds unsigned payment from JSON request</Description><Committed>true</Committed><Status></Status></Item><Item><Number>2</Number><Name>Split SubmitTXBToken</Name><Description>SubmitTXBToken takes unsigned payment plus signature</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>2</Number><Name>Extract Signer</Name><Description>Move signing into a shared signer project</Description><Implementation><Name>Extract Signer</Name><Solution># Signer module
+
+All signing, key generation and hashing of BTokenCore already sits in one class, the public static class Crypto in BTokenCore/Utilities/Crypto.cs: GetSignature, VerifySignature, GenerateKeyPrivate, GetKeyPublic, ComputeHash160 and ComputeHash256 on the secp256k1 curve of BouncyCastle. Wallet.GetSignature only looks up the private key and calls Crypto.GetSignature. Crypto itself is therefore the signer module, and the step moves it unchanged into its own project instead of designing a new class.
+
+# New project
+
+The new class library BTokenSigner, net8.0 like BTokenCore so that the net10.0 projects of BTokenGUI can reference it too, lives in the folder BTokenCore/BTokenSigner with the project file BTokenSigner.csproj. It holds Crypto.cs and the package reference BouncyCastle.NetCore 2.2.1, which leaves BTokenCore.csproj because Crypto.cs is the only file of BTokenCore that uses BouncyCastle. ImplicitUsings is enabled, because Crypto uses List and the LINQ methods ToList and Last without explicit usings.
+
+Crypto moves into the namespace BTokenSigner. Its constants LENGTH_HASH256 and LENGTH_HASH160 change from internal to public, because the files of BTokenCore that use them, such as BlockchainBToken, HeaderBToken and TXBToken, are now in another assembly.
+
+# References
+
+BTokenCore.csproj removes the folder BTokenSigner from its compile items, as it does for Hosts and Docs, references BTokenSigner/BTokenSigner.csproj and adds a global using of the namespace BTokenSigner, so no source file of BTokenCore changes. BTokenCore_Testbench.csproj, whose tests call Crypto in Testbench.cs, TestNetwork.cs, Test_Testbench.Ledger.cs and other files, gets the same global using and receives the project through its reference to BTokenCore.
+
+BTokenSigner is added to BTokenGUI.sln, BTokenCore.sln and BTokenCore_Testbench.sln. BTokenGUI itself references BTokenSigner only in the step that builds the WalletGUI, because no code of BTokenGUI uses it before.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Extract Crypto</Name><Description>Move Crypto into new project BTokenSigner</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>1</Number><Name>Rework MinerPanel</Name><Description>Move funding address; drop Bitcoin wallet, AgeHeaderTipParent</Description><Implementation><Name>Rework MinerPanel</Name><Solution># Header tip age
+
+AgeHeaderTipParent is the only consumer of "secondsAgeTipParent" in the snapshot of the Miner, and that field is the only caller of GetSecondsAgeHeader. Because Miner.Update of the GUI reads the field with GetProperty, which throws when the field is missing, the GUI and the node change together in one item.
+
+In BTokenGUI, the property AgeHeaderTipParent and its assignment leave BTokenGUI/Models/Miner.cs, and the SelectableTextBlock bound to AgeHeaderTipParent leaves the miner template of BTokenGUI/Views/ChainView.axaml. The local nameTokenParent in Miner.Update stays, because HintSync still uses it.
+
+In BTokenCore, the entry "secondsAgeTipParent" leaves GetSnapshotState of Miner, the abstract GetSecondsAgeHeader leaves Blockchain, and its overrides leave BlockchainBitcoin and BlockchainBToken. No test of BTokenCore-Testbench uses any of them.
+
+# Funding address
+
+The receiving address of the wallet of BlockchainBitcoin is the address the operator funds the Miner through. Today it reaches the GUI only through the entry "wallet" with "addressReceiving" that the base GetSnapshotState of Blockchain writes for every blockchain, and ChainView.axaml shows it in the wallet panel of each blockchain.
+
+GetSnapshotState of Miner gains the entry "addressFunding" with BlockchainParent.Wallet.AddressAccountReceiving, beside "funds". The Miner model of the GUI gains the observable property AddressFunding, which Update fills from "addressFunding", and the miner template of ChainView.axaml shows it as "Funding address: {0}" next to the funds.
+
+The entry "wallet" leaves the base GetSnapshotState of Blockchain and moves into the override of BlockchainBToken, which keeps reporting the receiving address of its wallet, the coinbase address of the Miner, beside "balanceWallet" until the WalletGUI replaces that panel in a later step. The snapshot of BlockchainBitcoin thereby carries no wallet.
+
+Blockchain.Update of the GUI reads "wallet" with TryGetProperty, so AddressReceiving stays null for the Bitcoin blockchain. The wallet panel in ChainView.axaml binds its IsVisible to AddressReceiving through ObjectConverters.IsNotNull, so it disappears for Bitcoin and stays for BToken without a new property.</Solution><ImplementerItem>2</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Remove AgeHeaderTipParent</Name><Description>Drop header-tip age text, field and GetSecondsAgeHeader</Description><Committed>true</Committed><Status></Status></Item><Item><Number>2</Number><Name>Move AddressFunding</Name><Description>Move Bitcoin funding address into miner panel</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan></Subplans></Plan>

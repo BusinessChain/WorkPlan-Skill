@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Add Network Panel</Name><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Status>approved</Status><Description># Goal
+The GUI gets a network panel that monitors the peers of both tokens: which peers are connected, their DoS levels and their activity.
+
+# Panel structure
+The panel adopts the object structure of BTokenCore. Node holds one Network per token, Bitcoin and BToken. Each Network holds its Peers, and each Peer holds its NetworkMessages in MessagesByCommand, each NetworkMessage with its own DOSMonitor. So the panel shows per Network its Peers, per Peer its Connection, StateCurrent, IsDisposed and TimeConnected, and per NetworkMessage the Level of its DOSMonitor.
+
+Which activity of a Peer the panel shows beyond StateCurrent is still open.
+
+# Interface
+The GUI gets all data of Node through RPCServer. RPCServer offers no network data yet, so the plan adds an RPC method that returns a snapshot of the Networks, their Peers and their NetworkMessages.
+
+# Update
+The Level of a DOSMonitor drains over time without any event, so pushes cannot keep the panel current. Instead the network panel requests a snapshot every second. The request and its response travel over the WebSocket asynchronously, and only applying the snapshot to the panel's view models runs on the UI thread.
+
+# Layout
+The network panel joins MainViewDesktop as a column and MainViewMobile as a TabItem, as every panel does.</Description><Subplans><Subplan><Number>3</Number><Name>Show Network</Name><Description>Network panel shows the polled peer snapshot</Description><Implementation><Name>Show Network</Name><Status>approved</Status><Solution># Findings
+All panels share MainViewModel as DataContext, which App creates with the one RPCClient. NodeView and ChainView are UserControls in the folder Views that bind to MainViewModel's properties, MainViewDesktop arranges them in a Grid with one column per panel, and MainViewMobile in a TabControl with one TabItem per panel. MainViewModel marshals every change through Dispatcher.UIThread.Post.
+
+RPCServer answers getNetworks with an object holding the keys Bitcoin and BToken, each a list of Peers with ip, connection, stateCurrent, isDisposed, timeConnected and messages, where messages maps each command to level and levelMax. RPCClient.SendRequest returns this result as JsonElement and throws while no connection exists.
+
+# Snapshot records
+The new file NetworkSnapshot.cs in the folder Models of the shared project holds three records, because Avalonia's bindings need properties: NetworkSnapshot with Name and Peers, PeerSnapshot with IP, Connection, StateCurrent, IsDisposed, TimeConnected and Messages, and MessageSnapshot with Command, Level and LevelMax. Messages is a list of MessageSnapshot built from the messages map, so that the view binds to plain properties instead of dictionary entries.
+
+# Polling
+MainViewModel gets the observable property Networks, a list of NetworkSnapshot, empty at first. Its constructor starts the method PollNetworks without awaiting it, as App starts RPCClient.Run. PollNetworks loops for the app's lifetime: it waits one second, calls SendRequest with getNetworks, builds the NetworkSnapshot list from the result off the UI thread, and posts only the assignment of Networks to the UI thread. A failed request, because the connection is missing or dropped, is caught and the loop goes on.
+
+# Network view
+The new view NetworkView in the folder Views shows the header Network and a ScrollViewer with an ItemsControl over Networks. Each network shows its Name and an ItemsControl over its Peers. Each Peer shows its IP, its Connection and StateCurrent, IsDisposed, the TimeConnected, and an ItemsControl over its Messages, each with its Command, a ProgressBar of Level against LevelMax and the Level as number. Nested ItemsControls are used instead of a TreeView, so that replacing Networks every second loses no expansion state.
+
+# Layout
+MainViewDesktop gets a third column with NetworkView, and MainViewMobile a third TabItem with the header Network.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Show Network</Name><Description>NetworkView shows polled snapshot in both layouts</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>2</Number><Name>Send Requests</Name><Description>RPCClient sends requests and awaits responses</Description><Implementation><Name>Send Requests</Name><Status>approved</Status><Solution># Findings
+RPCClient in the folder Services of the shared project BTokenGUI connects a new ClientWebSocket in Run for every connection attempt and keeps it only as a local variable. Its Dispatch handles only messages without id, the notifications, and ignores responses. RPCServer answers the requests of one connection one after another, each response carrying the request's id, and reports a failure in error with code and message instead of result.
+
+# Send request
+RPCClient keeps the connected ClientWebSocket in a field, set after ConnectAsync and set to null when the connection ends, a SemaphoreSlim guarding SendAsync, a counter for the next request id, and a ConcurrentDictionary of pending requests from id to TaskCompletionSource of JsonElement.
+
+The new public method SendRequest takes the method name and the params object and returns the result as JsonElement. It throws when no connection exists. Otherwise it takes the next id with Interlocked.Increment, registers a TaskCompletionSource created with RunContinuationsAsynchronously, serializes the JSON-RPC 2.0 request with jsonrpc, id, method and params, sends it as one text message under the semaphore, and awaits the TaskCompletionSource.
+
+Dispatch completes the pending request of a message with id: with SetException carrying the error's message when the message holds error, otherwise with SetResult of a clone of result. When the connection ends, Run fails every pending request with an exception and clears the dictionary, so that no caller waits forever. No timeout is needed, because RPCServer answers every request while the connection lives.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Send Request</Name><Description>RPCClient awaits each response by request id</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>1</Number><Name>Expose Network</Name><Description>RPCServer returns networks, peers and DoS levels</Description><Implementation><Name>Expose Network</Name><Status>approved</Status><Solution># Findings
+Node holds NetworkBitcoin and NetworkBToken as internal fields, which RPCServer can reach because both live in BTokenCore. Network keeps its connected Peers in the protected list Peers under LOCK_Peers. A Peer enters Peers only after its handshake and leaves it in the finally block of StartMessageReceiver, which also sets IsDisposed. Peer and NetworkMessage are protected nested classes of Network, so RPCServer cannot name them, and Network has to build the snapshot from plain values itself.
+
+Each Peer is identified by GetIP. Its MessagesByCommand maps the command to the NetworkMessage, whose DOSMonitor is protected. DOSMonitor keeps Level, MaxLevel and AmountDrainPer10Minutes private and drains Level only lazily inside TryIncrement, so a stored Level is stale. Some messages hold further DOSMonitors, such as DOSMonitorRequests of BlockMessage and DOSMonitorTX of GetDataMessage; the plan names only the DOSMonitor of each NetworkMessage, so the snapshot leaves them out.
+
+RPCServer.Respond sets response["result"] to null after the switch over method for every method, so a method that returns data needs its result assigned in its case.
+
+# Network snapshot
+DOSMonitor gets the method GetLevel, which returns Level reduced by the drain since TimestampLastDrain, never below 0, without assigning Level or TimestampLastDrain, so that the RPC thread never writes state that the Peer's own thread uses. It also gets GetLevelMax returning MaxLevel, so that the panel can show a Level against its limit. NetworkMessage gets the method GetLevelDOS and GetLevelMaxDOS forwarding to its DOSMonitor.
+
+Network gets the method GetSnapshot. Under LOCK_Peers it returns per Peer a dictionary with the IP from GetIP, Connection, StateCurrent and IsDisposed, TimeConnected as ISO 8601 UTC string, and messages, a dictionary from each command of MessagesByCommand to its level and levelMax. The enums are written as their names. Reading the Peer's fields without SemaphorePeer is intended, as a snapshot only needs values that were current a moment ago.
+
+# RPC method
+RPCServer.Respond gets a local result, assigned to response["result"] after the switch, so that each case can set it. The new case getNetworks sets the result to a dictionary with the keys Bitcoin and BToken, holding NetworkBitcoin.GetSnapshot and NetworkBToken.GetSnapshot.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Return Network</Name><Description>RPC method getNetworks returns peer snapshot</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan></Subplans></Plan>

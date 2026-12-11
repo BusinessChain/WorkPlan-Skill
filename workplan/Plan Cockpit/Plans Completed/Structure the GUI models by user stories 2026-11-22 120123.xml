@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Structure the GUI models by user stories</Name><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Description># Goal
+The GUI is designed backwards from the user into the code: what the user does decides the structure, and the node's data structures are an implementation detail. Each model in the folder Models stands for one user story instead of mirroring a class of the node, such as Anchorer or Miner of BTokenCore.
+
+# User stories
+The user stories so far are Mining, Wallet, Monitoring of the node's state, Settings with backups, and Exploring the chain, meaning looking up blocks, accounts and transactions. They are examples that show the direction of the folder Models; the plan does not have to create all of them at once.
+
+# Mining as the first user story
+Mining is a process that bridges Bitcoin and BToken: the BToken Miner hands each block's anchor token to the Bitcoin Anchorer, which builds the bitcoin anchor transaction and sends it to the Bitcoin network. In the Chain panel, the Mining panel sits between the Bitcoin card and the BToken card and shows the Anchorer and the Miner together. The model Mining follows that panel and takes over what the GUI classes Anchorer and Miner hold today: the Anchorer's funds, funding address and withdrawal, and the Miner's budget, revenue, withdrawal, start and stop, and state.
+
+# MainViewModel as the screen
+MainViewModel is the screen. It holds the user-story models, polls the node's snapshot and hands each model its part, and shows the connection status.
+
+# RPC requests
+Each user-story model sends the RPC requests of its user story itself, so that a change to one user story touches only its own model. The withdrawal requests therefore move from MainViewModel into the user-story models.
+
+# Node
+A separate class, Node, owns HttpClient and SendRequest, which MainViewModel owns today. To the models, this class stands for the node itself, which is why it is named after the node and not after its role as the RPC client. Talking to the node is no concern of the screen, and the models reach the node through Node instead of depending on MainViewModel.
+
+Node and RPCException, which lives in the folder ViewModels today, move into the folder Models, with the namespace BTokenGUI.Models. A folder of their own named Node would create the namespace BTokenGUI.Node, which hides the class Node: in the models, the name Node would then find the namespace instead of the class and fail with CS0118.
+
+# Open decisions
+How the model Mining holds its two withdrawals is open: as one class with two sets of withdrawal fields, whose error marking must then know which withdrawal is open, or as two parts like the OwnerWallet parts Anchorer and Miner have today.
+
+Where the withdrawal form goes is open. MainViewModel holds the form's state and its commands OpenWithdrawal, OpenWithdrawalRevenue, CancelWithdrawal and Withdraw today, and WithdrawalView lies over the whole screen bound to MainViewModel.
+
+Whether Node is static or an instance is open. An instance would have to be passed into Wallet and Mining.
+
+Whether the request getBalanceAccount moves into Wallet is open. MainViewModel's PollNode sends it for the Wallet today.</Description><Subplans><Subplan><Number>3</Number><Name>Move getBalanceAccount</Name><Description>Move getBalanceAccount from PollNode into Wallet</Description><Implementation><Name>Move getBalanceAccount</Name><Solution># Scope
+This step moves the RPC request getBalanceAccount from MainViewModel's PollNode into Wallet, following the master plan's rule that each user-story model sends the RPC requests of its user story itself. It settles the master plan's open decision on getBalanceAccount in favour of moving it. The request, its parameter and the balance text stay as they are, and PollNode keeps polling the balance once per poll cycle.
+
+The change is one item, because adding the method to Wallet and removing the request from PollNode only make sense together.
+
+# Wallet
+Wallet gains the method internal async Task UpdateBalance. It sends getBalanceAccount with its Address through Node.SendRequest with ConfigureAwait(false), like the other requests in Wallet, and then sets Balance on the UI thread with Dispatcher.UIThread.Post, using the text "unknown while the accounts synchronize" for a result of null and the number otherwise, exactly as PollNode does today. Wallet.cs therefore gains the using directive for Avalonia.Threading.
+
+Balance has to be set on the UI thread because the views bind to it and PollNode runs on the thread pool after its first ConfigureAwait(false).
+
+# MainViewModel
+In PollNode, the request getBalanceAccount and the Dispatcher.UIThread.Post that sets Wallet.Balance give way to the call await Wallet.UpdateBalance().ConfigureAwait(false), at the same place, before Wallet.ProcessTip. Exceptions from UpdateBalance still reach PollNode's catch block, which sets the connection status as today.
+
+# File format
+Wallet.cs and MainViewModel.cs keep LF line endings and no byte order mark.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Move getBalanceAccount</Name><Description>Wallet requests its own balance in UpdateBalance</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>2</Number><Name>Create Mining</Name><Description>Merge Anchorer and Miner into model Mining</Description><Implementation><Name>Create Mining</Name><Solution># Scope
+This step creates the model Mining and lets it take over the GUI classes Anchorer, Miner and OwnerWallet together with the withdrawal form. The node's snapshot and its RPC requests stay as they are. getBalanceAccount and the other user stories belong to later steps.
+
+The change is one item, because Mining, the removal of Anchorer, Miner and OwnerWallet and the rewiring of MainViewModel, ChainView and WithdrawalView only compile together, and none of them has a purpose of its own.
+
+# Decisions taken as defaults
+Two open decisions of the master plan touch this step, and Reto has not decided them yet. This solution takes Claude's recommendation for both, and Reto can change them before staging.
+
+For its two withdrawals, Mining holds one set of withdrawal fields, because only one withdrawal form is ever open: the address, fee and error of the withdrawal exist once, together with the RPC method of the withdrawal that is open.
+
+The withdrawal form's state and its commands move from MainViewModel into Mining, because the withdrawal requests belong to the user story Mining. WithdrawalView keeps lying over the whole screen and binds to Mining through MainViewModel.
+
+# The model Mining
+A new file Models/Mining.cs in the namespace BTokenGUI.Models holds the public partial class Mining, a top-level class, not nested in Blockchain. It derives from ObservableObject and implements INotifyDataErrorInfo, with the error handling OwnerWallet has today: PropertiesParameter, ErrorsProperty, ErrorsChanged, HasErrors, GetErrors, MarkErrors and ClearErrors. PropertiesParameter maps "address" to AddressWithdrawal, "fee" to FeeWithdrawal and "budget" to Budget as one static initializer, so the constructor that Miner has today for "budget" goes away.
+
+Mining holds as observable properties the Anchorer's Funds and AddressFunding, the Miner's Budget, IsMining, StateMiner and Revenue, and the withdrawal's AddressWithdrawal, FeeWithdrawal, ErrorWithdrawal, MethodWithdrawal, TitleWithdrawal, BalanceWithdrawal and IsWithdrawalOpen. IsWithdrawalOpen replaces the null check on OwnerWithdrawal that shows WithdrawalView today.
+
+Mining's method Update takes the two snapshot parts snapshotAnchorer and snapshotMiner and sets the properties exactly as Anchorer.Update and Miner.Update do today, including the text "unknown while the accounts synchronize" for a revenue of null.
+
+Mining's commands are ToggleMining with SendRequestMiner, taken over unchanged from Miner, and OpenWithdrawal, OpenWithdrawalRevenue, CancelWithdrawal and Withdraw, taken over from MainViewModel. OpenWithdrawal and OpenWithdrawalRevenue take no parameter any more and call a shared method OpenFormWithdrawal with the method, title and balance text as today, which clears the errors, sets MethodWithdrawal, TitleWithdrawal and BalanceWithdrawal and sets IsWithdrawalOpen. CancelWithdrawal clears IsWithdrawalOpen. Withdraw sends MethodWithdrawal with the address and fee through Node.SendRequest, clears IsWithdrawalOpen on success and otherwise marks the faulty fields or sets ErrorWithdrawal, as today.
+
+# Removed classes
+The files Models/Anchorer.cs, Models/Miner.cs and Models/OwnerWallet.cs are deleted. Blockchain loses the properties MinerBlockchain and AnchorerBlockchain and the two blocks in Update that read "miner" and "anchorer".
+
+# MainViewModel
+MainViewModel loses OwnerWithdrawal, MethodWithdrawal, TitleWithdrawal and BalanceWithdrawal, and the commands OpenWithdrawal, OpenWithdrawalRevenue, CancelWithdrawal and Withdraw with OpenFormWithdrawal. It gains the property Mining, created with the declaration like Wallet. In PollNode, after updating BlockchainBitcoin and BlockchainBToken, it calls Mining.Update with the part "anchorer" of the Bitcoin snapshot and the part "miner" of the BToken snapshot. Usings that become unused after the removal are dropped.
+
+# Views
+In ChainView, the Mining panel's two ContentControls give way to a StackPanel bound to Mining with x:DataType models:Mining, which keeps the Anchorer section and the Miner section with their current layout. The Withdraw buttons bind directly to Mining's OpenWithdrawalCommand and OpenWithdrawalRevenueCommand, without the binding through the parent UserControl and without a CommandParameter.
+
+WithdrawalView shows its Grid while Mining.IsWithdrawalOpen is true. The title, balance, address, fee and error bind to Mining's properties, and Send and Cancel bind to Mining's WithdrawCommand and CancelWithdrawalCommand. MainWindow and MainViewMobile keep their WithdrawalView unchanged.
+
+# File format
+New files get CRLF line endings like the other files in Models. Edited files keep their encoding and line endings.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Create Mining</Name><Description>Replace Anchorer, Miner and OwnerWallet by Mining</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>1</Number><Name>Extract Node</Name><Description>Move node communication from MainViewModel into Node</Description><Implementation><Name>Extract Node</Name><Solution># Scope
+This step moves the node communication out of MainViewModel into the class Node and moves RPCException next to it. It changes no RPC request and no behaviour: every request keeps its method, parameters and error handling. The open decisions of the master plan about the withdrawals, the withdrawal form and getBalanceAccount belong to later steps.
+
+# Static Node
+Whether Node is static or an instance is still an open decision of the master plan. This solution makes Node a static class, because SendRequest and HttpClient are static on MainViewModel today, Wallet is created as a field initializer of MainViewModel and Wallet's SubmitPayment is static, so every caller only swaps MainViewModel for Node. If Reto decides on an instance, only the item Create Node changes: Node then has to be passed into Wallet and Miner.
+
+# Move RPCException
+The file RPCException.cs moves from the folder ViewModels into the folder Models, and its namespace changes from BTokenGUI.ViewModels to BTokenGUI.Models. The class stays unchanged. OwnerWallet.cs then no longer needs its using directive for BTokenGUI.ViewModels, which it has only for RPCException, so that directive is removed. MainViewModel already has the using directive for BTokenGUI.Models. The file keeps its LF line endings and has no byte order mark.
+
+# Create Node
+A new file Models/Node.cs in the namespace BTokenGUI.Models holds the internal static class Node. Node takes over from MainViewModel, unchanged, the constant URL_RPC, the static field HttpClient and the method SendRequest, which serializes the JSON-RPC request, posts it to URL_RPC, throws RPCException with the faulty parameters on an error and returns a clone of the result.
+
+MainViewModel drops URL_RPC, HttpClient and SendRequest, and calls Node.SendRequest for getSnapshotState, getBalanceAccount and the withdrawal in Withdraw. Its using directive for System.Net.Http stays, because PollNode and Withdraw catch HttpRequestException.
+
+Miner and Wallet call Node.SendRequest instead of MainViewModel.SendRequest: Miner in SendRequestMiner, Wallet for createTXBTokenUnsigned, getKeysMiner, importKeysMiner, getTXsAccount, getAccount and submitTXBTokenSigned. Neither then uses anything from BTokenGUI.ViewModels, so both drop that using directive.
+
+# Name clash with BTokenCore's Node
+NodeService in BTokenGUI.Android creates BTokenCore's Node with the plain name Node. It lies in the namespace BTokenGUI.Android with a using directive for BTokenCore and none for BTokenGUI.Models, so the name Node there still finds BTokenCore's Node and NodeService needs no change. The models find the GUI's Node because it lies in their own namespace BTokenGUI.Models.</Solution><ImplementerItem>2</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Move RPCException</Name><Description>Move RPCException into the namespace BTokenGUI.Models</Description><Committed>true</Committed><Status></Status></Item><Item><Number>2</Number><Name>Create Node</Name><Description>Move SendRequest and HttpClient into class Node</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan></Subplans></Plan>

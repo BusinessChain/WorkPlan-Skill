@@ -1,0 +1,79 @@
+{
+  "created": "2026-12-09T12:16:48.696118+01:00",
+  "method": "haiku judge, criterion askBack, batches of 20 with the previous reply",
+  "days": {
+    "2026-10-11": {
+      "messages": 1,
+      "askBacks": 0,
+      "examples": []
+    },
+    "2026-11-08": {
+      "messages": 11,
+      "askBacks": 1,
+      "examples": [
+        "was bedeutet die [1]?"
+      ]
+    },
+    "2026-11-10": {
+      "messages": 2,
+      "askBacks": 0,
+      "examples": []
+    },
+    "2026-11-11": {
+      "messages": 7,
+      "askBacks": 1,
+      "examples": [
+        "was stimmt mit \"meine allfälligen Pflichten nicht\" ?"
+      ]
+    },
+    "2026-11-20": {
+      "messages": 1,
+      "askBacks": 0,
+      "examples": []
+    },
+    "2026-11-22": {
+      "messages": 22,
+      "askBacks": 3,
+      "examples": [
+        "What?",
+        "Any single point gets no chocolate\" point of the ruler?",
+        "and what of the two is a point again?"
+      ]
+    },
+    "2026-12-07": {
+      "messages": 67,
+      "askBacks": 5,
+      "examples": [
+        "\" the new connection\" what connection?",
+        "Did you decrease the gap to 20% or by 20%?",
+        "what do you mean by sit?",
+        "Explain me that from the start.",
+        "\"should the new pipe from the Bitcoin tanks\" which new pipe?"
+      ]
+    },
+    "2026-12-08": {
+      "messages": 203,
+      "askBacks": 13,
+      "examples": [
+        "the chain code is just a number?",
+        "\"External coinbase step's solution\" where is that?",
+        "what does i2 do?",
+        "what means ComputeIL?",
+        "where do we have an endless search?",
+        "miner's derivation in BTokenCore\" what derivation?",
+        "\"The core code should keep its own names and never borrow picture words like \"canister\".\" why not?",
+        "Would that not be the miner?",
+        "\"The question about deleting a missed anchor TX that no peer accepted is still open.\" what about it?",
+        "where is that window, I don't see it",
+        "I think it is wrong, yes, although I don't understand why. I have proposal that might simplify matters. When we start the miner, we could specify the withdrawal address right away. So the miner can fu",
+        "how do you get that feeling?",
+        "corrections?"
+      ]
+    },
+    "2026-12-09": {
+      "messages": 6,
+      "askBacks": 0,
+      "examples": []
+    }
+  }
+}

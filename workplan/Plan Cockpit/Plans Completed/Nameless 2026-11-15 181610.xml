@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?><Plan><Name></Name><Repository></Repository><Status>approved</Status><Description># Goal
+This plan stops a BToken miner from grinding the BToken block hash to decide which child token anchor wins, so that BlockchainBToken can serve as the parent chain of a child token.
+
+# Problem
+DrawAnchorsWinner scores each anchor with the SHA256 over the hash of the parent block that contains it, its HashBlockReferenced and its HashBlockPreviousReferenced. For a Bitcoin parent that hash costs proof of work. HeaderBToken has no proof of work, and Miner.MineBlock sets its Nonce freely, so a BToken miner that also mines the child token can try Nonces for free until its own child anchor wins.
+
+# Source of randomness
+A child anchor in a BToken block is scored with the hash of the BToken block's HeaderParent, the Bitcoin block that holds the winning anchor of that BToken block, instead of the hash of the BToken block itself; HashBlockReferenced and HashBlockPreviousReferenced stay in the SHA256. The BToken block and its child anchors are fixed before that Bitcoin block is mined, so the BToken miner cannot predict the score, and changing it costs Bitcoin proof of work. A node looks the hash up when it draws the winners, so nothing is written into a block, and every node gets the same score because every node holds the Bitcoin chain.
+
+# Every level of tokens
+The rule holds for tokens on any level: an anchor is always scored with the hash of the root chain's header reached through HeaderParent, so the Bitcoin header injects the randomness into every child token, however deep.
+
+# Stored winners
+A node can draw the winners of a BToken block only while the block's header has its HeaderParent. BlockchainBToken.Load parses its stored blocks before BlockchainParent.LoadBlockchain sets HeaderParent, so drawing there would use the BToken block's own hash, and a restarted node would draw different child winners than its peers. BlockchainBToken therefore stores each block's AnchorsWinner with the block, as BlockchainBitcoin does, and reads them back when it loads a stored block instead of drawing them again.
+
+# Censorship
+A BToken miner still chooses which child anchors its block contains and can leave out rival anchors. This is the same censorship a Bitcoin miner can apply to BToken anchors and costs the rival only one slot, so the plan accepts it.</Description><Subplans><Subplan><Number>1</Number><Name>Inject randomness</Name><Description>Score anchors with root chain header hash</Description><Implementation><Name>Inject randomness</Name><Status>approved</Status><Solution># Change in DrawAnchorsWinner
+DrawAnchorsWinner in ParserToken walks from block.Header along HeaderParent until it reaches a header without HeaderParent, the header of the root chain, and puts that header's hash into the SHA256 instead of block.Header.Hash; HashBlockReferenced and HashBlockPreviousReferenced stay. The walk is a loop inside DrawAnchorsWinner, because nothing else uses it.
+
+For a Bitcoin block, block.Header has no HeaderParent, so the walk ends at once and the score stays as it is today. For a BToken block, block.Header is the header from the tree, which got its HeaderParent from the placeholder of the winning anchor, and ParseBlockHeader copies only the parsed fields into it, so the walk reaches the anchoring Bitcoin header. On deeper levels the walk passes through every parent chain up to Bitcoin.
+
+# Where winners are drawn
+ParseBlock no longer calls DrawAnchorsWinner, which becomes an internal method of ParserToken. The winners are drawn only where the header's HeaderParent is set: ReceiveBlock calls DrawAnchorsWinner after ParseBlock, and InsertBlockAwaitingAnchor calls it after TryParseBlockStored, because its header is the placeholder of the new winning anchor. A block from BlocksStoredAwaitingAnchor, a mined candidate or a rolled-back block, is therefore drawn anew with the Bitcoin block that anchors it now.
+
+# Stored winners
+BlockchainBToken.Load parses its stored blocks before BlockchainParent.LoadBlockchain sets HeaderParent through the placeholders, so winners drawn there would use the BToken block's own hash, and a restarted node would draw different child winners than its peers. So the blocks in BlocksStored keep their drawn AnchorsWinner, and loading reads them back instead of drawing them.
+
+BlockchainBitcoin already appends the winners to its stored bytes. BlockchainBToken cannot do that, because GetBlock serves the stored bytes to peers as they are, and a block of SIZE_BLOCK_MAX plus its winners would no longer fit the receiver's buffer. Instead the BToken document in BlocksStored gets a field NAME_FIELD_ANCHORS_WINNER beside NAME_FIELD_BLOCK_BYTES, which InsertBlocksQueued fills when it stores the block. TryParseBlockStored takes the BsonDocument instead of the Block, creates the Block from NAME_FIELD_BLOCK_BYTES, and passes the document to ParseBlockStored, whose BToken override parses the block and reads AnchorsWinner from the field. LoadBlockchain, LoadBlockParsed and InsertBlockAwaitingAnchor already hold the document. GetBlock stays as it is.
+
+The serialization of the winners, today a loop in BlockchainBitcoin.SerializeBlockStored and one in BlockchainBitcoin.ParseBlockStored, moves into two methods of Header that BlockchainBitcoin and BlockchainBToken both call.</Solution><ImplementerItem>2</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Store winners</Name><Description>Draw winners once, store them in BlocksStored</Description><Committed>true</Committed><Status></Status></Item><Item><Number>2</Number><Name>Inject randomness</Name><Description>DrawAnchorsWinner scores with root chain header hash</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan></Subplans></Plan>

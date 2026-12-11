@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Stop clipping the rail blocks</Name><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Description># Goal
+
+The blocks on the rail are visible everywhere inside the Mining panel. Only the Mining panel's scroll area clips them, not the blocks' ItemsControl in MiningView.axaml, the ItemsControl with the class "blocks" whose items panel is PanelBlocks.
+
+# Background
+
+The ItemsControl stays, because it creates a cube for each block in a blockchain's Blocks collection. What is not needed is its clipping: anything a block draws outside the ItemsControl's bounds is cut off, and margins around it were added to make room. The ItemsControl reaches 112 pixels further left than PanelBlocks, through its left margin of minus 112 and PanelBlocks' left margin of 112, so that blocks moving toward the stopper stay visible; it reaches 36 pixels higher and 40 pixels further right for the blocks' shadows. Because the stopper now sits 20 pixels right of the Mining panel's visible left edge, a fixed 112-pixel extension can end inside the panel in a wide window and cut off blocks before they reach the stopper.
+
+# Change
+
+Find which part of the ItemsControl, or of its template, clips the blocks, and switch the clipping off there, so that the ItemsControl's bounds no longer limit what its blocks draw. Then remove the extensions that only work around the clipping: the margins of minus 112, minus 36 and minus 40 on the ItemsControl and the matching margins of 112, 36 and 40 on PanelBlocks, while PanelBlocks keeps its bottom margin of 58, which aligns the blocks with ReaderTime. The stopper keeps its position relative to the Mining panel's visible left edge, which GetPositionStopper in PanelBlocks computes independently of these margins.
+
+The rendering pitfall in BTokenGUI's CLAUDE.md that tells to give an ItemsControl's items panel margins against clipping no longer applies to the blocks' ItemsControl and is updated accordingly.
+
+# Open decisions
+
+Whether the diagnostic aids stay is open: the yellow outline of PanelBlocks and the magenta outline of the blocks' ItemsControl that ReaderTime draws, and ShowGridLines on the Grid of TemplateBlockchain.</Description><Subplans><Subplan><Number>1</Number><Name>Unclip blocks</Name><Description>Disable ItemsControl clipping and remove its margins</Description><Implementation><Name>Unclip blocks</Name><Solution># Clipping source
+
+The blocks' ItemsControl in TemplateBlockchain of MiningView.axaml, Classes "blocks", uses the default ItemsControl theme of Avalonia.Themes.Fluent 12.1.6, whose template is a Border holding the ItemsPresenter PART_ItemsPresenter, which in turn holds PanelBlocks. The Stager first determines which of these elements clips, the ItemsControl itself, the template's Border or the ItemsPresenter, for example by inspecting the theme's template and the ClipToBounds defaults of these controls in the Avalonia sources of that version. It does not guess: only the elements that actually clip get changed.
+
+# Switching the clipping off
+
+MiningView.axaml gets a style beside the existing styles for ItemsControl.flights, with a selector for the blocks' ItemsControl and the clipping template parts, such as ItemsControl.blocks or ItemsControl.blocks /template/ ItemsPresenter, that sets ClipToBounds to False. App.axaml already uses the same pattern for TextBox and NumericUpDown in the error state.
+
+# Removing the margins
+
+The ItemsControl's Margin of minus 112, minus 36, minus 40 and 0 goes away, and PanelBlocks' Margin of 112, 36, 40 and 58 becomes 0, 0, 0, 58, keeping the bottom margin that aligns the blocks with ReaderTime. The removed margins cancelled each other, so the blocks keep their layout positions. GetPositionStopper in PanelBlocks measures the stopper from the ScrollViewer of the Mining panel and does not use these margins, so the stopper stays 20 pixels right of the panel's visible left edge. ReaderTime's magenta outline of the ItemsControl then coincides with the yellow outline of PanelBlocks except for the bottom margin.
+
+# Rule file
+
+The rendering pitfall in BTokenGUI's CLAUDE.md about an ItemsControl clipping its items is rewritten so that it names switching off ClipToBounds on the clipping element of the ItemsControl's template as the remedy, as the blocks' ItemsControl now does, instead of extending the ItemsControl with margins.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Unclip ItemsControl</Name><Description>Disable blocks ItemsControl clipping, drop its margins</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan></Subplans></Plan>

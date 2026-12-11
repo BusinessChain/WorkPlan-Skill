@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Turn The Shelves Into Cones</Name><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Description># Goal
+The TX pool shelf above the Bitcoin chain becomes a cone. Anchors are transactions just as payments are, so it becomes the same cone object that TemplateBlockchain already draws for the tanks below the chains. The shelf of the BToken chain, which holds mined blocks awaiting their anchor, stays a shelf.
+
+# Anchor chips
+Anchors are drawn as chips instead of gems, in the TX pool cone, inside the block cubes and in flight. An anchor chip has its own pattern that sets it apart from the energy chips of the tanks, while its colour stays BrushPair, given by the hash of the referenced block.
+
+# Bitcoin tank chips
+The chips of the Bitcoin tank no longer show a tank level. Filling of the Bitcoin tank goes away, and with it the surplus chips that burst to keep the chip count equal to the level. An arrival of funds flies in exactly one chip, which stays in the cone.
+
+The chips of the Bitcoin tank stand for the spendable transaction outputs at the disposal of the converter. When the converter consumes an output, its chip flows down the tube into the converter. When the anchor that consumed it creates a new spendable change output, a chip flows back up the tube into the cone. A chip therefore leaves the Bitcoin tank only when the converter uses up an output that no change output replaces, and after a restart the cone shows one chip per spendable output.
+
+# BToken tank powder
+The BToken tank keeps its fill level, which shows the revenue of the miner. A chip that arrives in the BToken tank does not fall into the cone whole: it bursts open, and its debris gathers in the cone as chip powder, whose fill level shows the revenue. BTokenCore keeps no history of the miner's funding transactions, so the BToken tank holds no chips that stand for single transactions.
+
+# Chip click
+Clicking an anchor chip or a chip of the Bitcoin tank opens the view of its transaction, as clicking an anchor gem opens its TX today: an anchor chip shows its anchor, and a chip of the Bitcoin tank the transaction that created its output. The chip powder of the BToken tank is not clickable.
+
+# Node snapshot
+The anchorer snapshot of BTokenCore reports only the total funds and the funding address. It has to list the spendable outputs as well, each with the transaction that created it, so that the GUI can follow the outputs one by one. The miner snapshot stays as it is.
+
+# Chips beyond capacity
+PanelHeap fills a cone with ten chips in four rows. When a cone holds more chips than fit, every further chip takes a place in front of the chips already there, instead of stacking above the cone. This applies to the TX pool cone and to the cone of the Bitcoin tank.
+
+# Tube to the tip
+The outlet tube of the TX pool cone ends just slightly above the tip block, so that anchors visibly flow from the TX pool into the chain.
+
+# Tip animation
+A new tip block that is not flown in from the shelf of mined blocks no longer drops in from the top with an impact. It flies in from the right instead, because the tube of the TX pool cone now ends above the tip.</Description><Subplans><Subplan><Number>9</Number><Name>Click Chips</Name><Description>Bitcoin tank chips open their transaction</Description><Implementation><Name>Click Chips</Name><Solution># Scope
+This step changes only the GUI. Clicking a chip of the Bitcoin tank opens a flyout with the transaction that created its output, as clicking an anchor chip opens its anchor TX. Anchor chips are clickable already, because TemplateAnchor keeps its Button and the anchors ItemsControl of the TX pool cone is hit test visible. The chip powder and the chips of the BToken tank stay unclickable.
+
+# Loading the transaction
+A chip of the Bitcoin tank carries Hash, the hash of its transaction, and HashBlock, the hash of the block that created its output. The RPC getTXsBlock of that block returns the transaction, because the Bitcoin compact blocks keep every transaction with an owned output in TXsWallet. Block.LoadTXs already sends getTXsBlock with the blockchain name and the block hash and catches HttpRequestException, TaskCanceledException and RPCException. That request moves into a static method of Blockchain that returns the transactions of a block, or null when the request fails, and both Block.LoadTXs and the chip use it.
+
+Chip gains the observable property TX and the method LoadTX, which loads the transactions of HashBlock once and keeps the one whose hash equals Hash. Chip needs the blockchain name for the request, so its constructor from an output entry also takes the name, which PlaceChipsOutputs passes as Name.
+
+# Flyout
+TemplateChip gains a transparent Button around its chip, like the Button of TemplateAnchor, whose Flyout shows the title Output TX and the TX with TemplateTX. The flyout's Opening event calls a handler LoadTXFlyout of the chip in ChainView.axaml.cs, analogous to LoadTXsFlyout of a block. The flash Path and the exploding style stay where they are.
+
+# Hit testing
+The chips ItemsControl of the tank is not hit test visible today. It becomes hit test visible exactly when Tank.IsFeedingConverter is true, which holds only for the Bitcoin tank, so the chips of the BToken tank stay unclickable. Outside the chips, a click on the cone still reaches the Button of OpenPanelCommand below them. The flights ItemsControl stays not hit test visible.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Chip Flyout</Name><Description>Bitcoin chip click shows its output TX</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>8</Number><Name>Slide Tip</Name><Description>New tip block flies in from right</Description><Implementation><Name>Slide Tip</Name><Solution># Scope
+This step changes only SlideBlocks in ChainView.axaml.cs. A new tip block that flies in from the shelf of mined blocks keeps its flight, recognised as today by IsFlying of the new block. Every other new tip block no longer drops in from the top with an impact, but flies in from the right.
+
+# Slide in from the right
+SlideBlocks already shifts every remaining block by offset, the width of a block plus the spacing of the StackPanel, and slides each one back with a stagger of SECONDS_STAGGER_SLIDE per block, while the oldest block leaves to the left. The new tip block joins this movement as the last one in the row: it starts shifted right by offset and fully transparent, and slides to its place with the delay that follows the stagger of the block before it, over SECONDS_SLIDE with CubicEaseInOut, while its opacity rises to 1. The slide in therefore runs inside the same Task.WhenAll as the other blocks.
+
+# Removed drop
+The drop with its scale and fall transform, the fall and fade animation, the Ellipse shockwave with its BrushPair stroke and the impact on the sliding blocks go away, and with them the constants HEIGHT_FALL, SECONDS_FALL and SECONDS_IMPACT. At the end, the RenderTransform of the new block is reset to null together with those of the sliding blocks.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Tip Slide</Name><Description>New tip slides in from the right</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>7</Number><Name>Extend Tube</Name><Description>TX pool tube ends above tip block</Description><Implementation><Name>Extend Tube</Name><Solution># Scope
+This step changes only ChainView.axaml. The TX pool cone gains an outlet tube from its collar straight down to just above the tip block. The tip animation stays as it is until its own step.
+
+# Position
+The TX pool cone stands in the shelves panel with its bottom 7 below the bottom of the first grid row, so the bottom of its collar, at 67 in cone coordinates, lies 38 above the second grid row. The tip block is the last block of the blocks StackPanel, and its top lies on the top of the second grid row. The cone centre lies within about 10 of the centre of the tip block, close enough for a straight vertical tube.
+
+# Tube
+A new StreamGeometry GeometryTubeTip runs from M36,66 down to 36,101, so it starts under the collar and ends about 4 above the tip block. The TX pool cone draws it as part of its content, before the anchors ItemsControl, in the three layers of the tank tube: the accent stroke of 8, the window background stroke of 5 and the accent stroke of 5 at opacity 0.36, in a Panel that is not hit test visible. The tube lies inside the 112 of ThemeCone, so the cone's size and place stay as they are.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Tip Tube</Name><Description>TX pool cone draws GeometryTubeTip</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>6</Number><Name>Replace Shelf</Name><Description>TX pool shelf becomes the cone object</Description><Implementation><Name>Replace Shelf</Name><Solution># Scope
+This step changes only ChainView.axaml. The TX pool shelf of the Bitcoin chain gives way to a cone, the same cone the tank panel of TemplateBlockchain draws. The shelf of mined blocks of the BToken chain stays a shelf. The outlet tube of the TX pool cone and the tip animation belong to later steps, so the TX pool cone has no tube yet.
+
+# Cone theme
+The cone drawing of the tank panel moves into a ControlTheme ThemeCone for a ContentControl of 72 by 112, as ThemeCube does for the block cube. Its template draws, in this order, the blurred shadow, the cone interior, the ContentPresenter, and the front of the cone, the glass with its highlights, ticks, edges, rim, rim dots and the collar. Everything the theme draws is not hit test visible.
+
+The tank panel uses ThemeCone and passes as content a Panel with everything it draws today between interior and front: the tubes, the glow paths, the Button of OpenPanelCommand, the chip powder, the cone glow and the chips ItemsControl. That content Panel carries Classes.glowing bound to Tank.IsAutoActive, because the style Panel.glowing &gt; Path.glow selects only direct children. The tubes therefore lie in front of the shadow instead of behind it, the only visible difference for the tank, and a slight one.
+
+# TX pool cone
+The shelf ContentControl of the TX pool becomes a ContentControl with ThemeCone, visible with IsTXPoolVisible, standing where the shelf stood above the chain with its collar on the line where the plank was. Its content is the ItemsControl of Anchors with TemplateAnchor, laid out like the chips ItemsControl of the tank: the same height and negative margins, the same item container margin of minus 9.5 by minus 10.5, and PanelHeap with its margin as items panel. Unlike the chips ItemsControl, it stays hit test visible, so a click on an anchor chip still opens its flyout. The room the negative margins give keeps the glow of a winning anchor inside the ItemsControl.
+
+# Cleanup
+TemplateAnchor no longer lands on a shelf, so its Ellipse shadowShelf goes away. The shelf style and shadowShelf stay for the mined blocks.
+
+# Flights
+The flights find their destination with FindControl, which finds an anchor in the ItemsControl of the TX pool cone just as on the shelf, so an anchor still flies from the converter into the TX pool and from there into its block cube.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Pool Cone</Name><Description>TX pool and tank share ThemeCone</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>5</Number><Name>Chip Anchors</Name><Description>Anchors are drawn as patterned chips</Description><Implementation><Name>Chip Anchors</Name><Solution># Scope
+This step changes only ChainView.axaml. TemplateAnchor draws every anchor, on the TX pool shelf, inside the block cubes and in flight, because the flights resolve an Anchor to TemplateAnchor as well. Replacing its gem with a chip therefore covers all three places. The TX pool stays a shelf until the step of the TX pool cone.
+
+# Shared chip body
+The body of the energy chip in TemplateChip, the blurred halo, the pins and the core with its border, moves into a ControlTheme ThemeChip for a ContentControl of 32 by 32, as ThemeCube already does for the block cube. BorderBrush colours the halo, Foreground the pins and the core border, Background the core, and the Content is the pattern on the core. TemplateChip uses ThemeChip with the halo FF8A1F, the pins and core border FFC46B, the radial gradient of today as core and the small light square as pattern. The flash Path stays a direct child of the panel in TemplateChip, because the style Panel.exploding &gt; Path.flash selects it only there.
+
+# Anchor chip
+The gem Paths inside the Button of TemplateAnchor give way to a ContentControl with ThemeChip, whose halo, pins and core take BrushPair, so the colour still comes from the hash of the referenced block. Its pattern is a small light ring on the core instead of the square of the energy chip, which sets the anchor chip apart. The anchor chip has the size of the energy chip, so that the TX pool cone of a later step can heap both alike with PanelHeap.
+
+The outer panel of TemplateAnchor keeps its size of 72 and its margin of minus 20, so the places on the shelf, in the cubes and the flight offset OFFSET_CENTER_GEM stay as they are. The glow Path stays a direct child of that panel, because the style Panel.glowing &gt; Path.glow selects it only there, and becomes a rounded square around the chip at the centre of the panel. The ellipse shadowShelf moves up to lie just below the smaller chip. The Button with its flyout of the anchor TX stays unchanged.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Anchor Chip</Name><Description>TemplateAnchor draws a ringed chip in BrushPair</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>4</Number><Name>Burst Chips</Name><Description>BToken chips burst into revenue powder</Description><Implementation><Name>Burst Chips</Name><Solution># Scope
+This step changes only the GUI and only the BToken tank. The BToken blockchain is the one whose snapshot carries no anchorer, so PlaceChips reaches PlaceChipsFilling only for it. Mining.Update keeps computing WalletBToken.Filling from the revenue and the level of the automatic withdrawal, and that filling now drives the chip powder.
+
+# Arrival of funds
+PlaceChipsFilling becomes PlaceChipsPowder and no longer keeps a chip count equal to the filling. When the funds rise above FundsTank, exactly one chip flies from the tip block into the cone, with Move as today. The surplus chips, COUNT_CHIPS_TANK_FULL and COUNT_CHIPS_ARRIVAL go away. The parameterless constructor of Chip stays for these chips, which stand for no output.
+
+# Burst on landing
+Land sets IsExploding on a chip that lands in the BToken tank, recognised by Tank.IsFeedingConverter false, so the chip bursts at its place at the bottom of the cone with the existing exploding style. PlaceChips already removes exploded chips that no longer fly at the next snapshot.
+
+# Powder level
+Blockchain gains the observable property FillingPowder, the fill level the powder shows. PlaceChipsPowder sets it to Tank.Filling right away, unless a chip is flying into the cone, and Land sets it to Tank.Filling when the chip bursts, so the powder rises with the burst and not before. A withdrawal therefore lowers the powder at once.
+
+# Drawing the powder
+The cone panel of TemplateBlockchain gains, between the cone interior and the chips ItemsControl, a Path with GeometryConeInterior filled with the chip colour FF8A1F, visible only when Tank.IsFeedingConverter is false. Its ScaleTransform scales both axes by FillingPowder about the cone tip, RenderTransformOrigin 36,60 in absolute coordinates, so the powder forms a smaller cone inside the cone whose surface is an arc like the rim. The Path is not hit test visible, so the powder is not clickable.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Chip Powder</Name><Description>BToken chips burst into a powder level</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>3</Number><Name>Track Outputs</Name><Description>Bitcoin tank shows one chip per output</Description><Implementation><Name>Track Outputs</Name><Solution># Scope
+This step changes only the GUI and only the Bitcoin tank. The BToken tank keeps its chips by filling until the step of the BToken tank powder. The snapshot of the Bitcoin blockchain already carries the anchorer with outputsSpendable, each with hashTX, index, value and hashBlock, and with the anchors, each with its inputs as tXIDOutput and indexOutput.
+
+# Chip identity
+Chip gains a constructor from an entry of outputsSpendable: Hash holds hashTX, and the chip gains Index and HashBlock. The key of a chip is its Hash together with its Index. The parameterless constructor stays for the BToken tank until its own step.
+
+# Placing the chips
+Blockchain.Update passes the anchorer to PlaceChips when the snapshot carries one, which is the case only for the Bitcoin blockchain. With an anchorer, PlaceChips matches the chips against outputsSpendable by key, under the same preconditions as today: the funds are known, no blocks are sliding, and the tip block is not flying. Chips that are flying or exploding are left alone.
+
+A chip whose output is no longer spendable leaves the cone. If an anchor of the anchorer lists the output among its inputs, the converter consumed it: the chip is removed from Chips and added to Flights with the Chips collection as Origin, and flies down to the converter. Otherwise the output was withdrawn, and the chip bursts in place by IsExploding, as surplus chips do today.
+
+An output without a chip gets a new chip, appended to Chips with Move. If its hashTX is the hash of an anchor of the anchorer, it is the change output of that anchor and flies from the converter, with Origin null. Otherwise it is a funding output and flies from its block, the block in Blocks with hashBlock, or the tip block when that block is not shown. On the first snapshot IsPlaced is false, so the chips appear without flight, one per spendable output.
+
+Without an anchorer, PlaceChips keeps the filling logic with COUNT_CHIPS_TANK_FULL and COUNT_CHIPS_ARRIVAL for the BToken tank.
+
+# Flight to the converter
+StartFlight finds the destination of a flight with FindControl of the good. A chip flying to the converter lies in no collection, so FindControl finds nothing, and StartFlight falls back to PanelConverter as destination, as it already uses PanelConverter as start for a good without Origin. The flight runs straight from the centre of the cone to the converter, like every other flight.
+
+# Filling of the Bitcoin tank
+Mining.Update no longer computes WalletBitcoin.Filling, because only PlaceChips read it and the Bitcoin tank no longer uses it. FillingConverter stays as it is.
+
+# Open decision
+The plan does not say what a chip does when its output is withdrawn. This solution lets it burst in place.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Output Chips</Name><Description>Bitcoin tank chips follow spendable outputs</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>2</Number><Name>Place Overflow</Name><Description>PanelHeap places further chips in front</Description><Implementation><Name>Place Overflow</Name><Solution># Layout
+ArrangeOverride of PanelHeap places the chips in rows from the bottom up, row by row, each row one chip wider than the one below, and today keeps adding rows above the cone without limit. PanelHeap gains the constant COUNT_ROWS_HEAP of four rows. When the fourth row is full, the row counter wraps back to the bottom row, so the eleventh chip takes the place of the first, the twelfth that of the second, and so on. This is the only code change of the step.
+
+# Chips in front
+Avalonia draws the children of a panel in their order, so a chip that wraps onto an occupied place is drawn in front of the chip already there, without any change to the z order.
+
+# Context
+Today no cone holds more than ten chips, because Blockchain caps the chips of a tank at COUNT_CHIPS_TANK_FULL. The new layout therefore shows no difference until a later step lets the TX pool cone or the cone of the Bitcoin tank hold more chips.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Wrap Rows</Name><Description>PanelHeap wraps chips after four rows</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>1</Number><Name>Extend Snapshot</Name><Description>Anchorer snapshot lists spendable outputs with transactions</Description><Implementation><Name>Extend Snapshot</Name><Solution># Scope
+This step changes only BTokenCore. The anchorer snapshot gains a list, and its existing fields stay, so the GUI keeps working unchanged until a later step reads the list.
+
+# Block of an output
+AnchorerBitcoin already tracks every owned output in OutputsOwnedStored with TXID, Index, Value and HeightCreated. TXOutputOwned gains the field HashBlockCreated, which InsertBlockParentFunds sets from block.Header.Hash. The replay from the compact blocks passes the header as well, so the field is set on every path. OutputsOwnedStored is emptied and rebuilt at every start, so the new field needs no migration. The block hash is stored and not looked up from HeightCreated, because GetHeaderAncestor walks the Bitcoin chain header by header.
+
+# Snapshot list
+The anchorer snapshot lists the outputs that LoadOutputsFree returns, as outputsSpendable, each with hashTX, index, value and hashBlock. LoadOutputsFree already leaves out the outputs that an unconfirmed anchor or a withdrawal occupies, so an output leaves the list as soon as an anchor consumes it, and the change output of that anchor enters the list once the anchor is confirmed. GetSnapshotState of Anchorer becomes virtual, and AnchorerBitcoin overrides it to add the list, because only AnchorerBitcoin owns outputs.
+
+# Transaction of an output
+The transaction that created a spendable output always lies in TXsWallet of the compact block of hashBlock, because InsertBlockParentFunds adds every transaction with an owned output to TXsWallet, and the Bitcoin compact blocks are never pruned. The RPC getTXsBlock with hashBlock therefore returns it, which the chip click of a later step uses.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Spendable Outputs</Name><Description>Anchorer snapshot lists free outputs with blocks</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan></Subplans></Plan>

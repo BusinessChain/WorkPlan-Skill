@@ -1,0 +1,660 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reto Feedback</title>
+<style>
+:root {
+  color-scheme: light;
+  --page: #f9f9f9;
+  --surface: #ffffff;
+  --text-1: #191919;
+  --text-2: #666666;
+  --grid: #e7e7e7;
+  --axis: #c2c2c2;
+  --border: rgba(11, 11, 11, 0.10);
+  --series: #257de0;
+  --series-wash: rgba(37, 125, 224, 0.10);
+  --agent: #f47230;
+  --previous: #8a8a8a;
+  --hover: rgba(11, 11, 11, 0.04);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --page: #0b0b0b;
+    --surface: #191919;
+    --text-1: #efefef;
+    --text-2: #9c9c9c;
+    --grid: #303030;
+    --axis: #474747;
+    --border: rgba(255, 255, 255, 0.10);
+    --series: #338ced;
+    --series-wash: rgba(51, 140, 237, 0.12);
+    --agent: #e76624;
+    --previous: #7a7a7a;
+    --hover: rgba(255, 255, 255, 0.05);
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #0b0b0b;
+  --surface: #191919;
+  --text-1: #efefef;
+  --text-2: #9c9c9c;
+  --grid: #303030;
+  --axis: #474747;
+  --border: rgba(255, 255, 255, 0.10);
+  --series: #338ced;
+  --series-wash: rgba(51, 140, 237, 0.12);
+  --agent: #e76624;
+  --previous: #7a7a7a;
+  --hover: rgba(255, 255, 255, 0.05);
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--text-1);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+main { max-width: 1120px; margin: 0 auto; padding: 32px 16px 48px; }
+h1 { font-size: 24px; font-weight: 600; margin: 0 0 4px; }
+h2 { font-size: 16px; font-weight: 600; margin: 0 0 12px; }
+.subtitle { color: var(--text-2); margin: 0 0 24px; max-width: 760px; }
+.controls { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; margin-bottom: 24px; }
+.control { display: flex; gap: 8px; align-items: center; color: var(--text-2); }
+.segmented { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; padding: 2px; background: var(--surface); }
+.segmented button {
+  font: inherit; color: var(--text-2); background: none; border: 0; border-radius: 6px;
+  padding: 4px 12px; cursor: pointer;
+}
+.segmented button[aria-checked="true"] { background: var(--hover); color: var(--text-1); font-weight: 600; }
+select {
+  font: inherit; color: var(--text-1); background: var(--surface);
+  border: 1px solid var(--border); border-radius: 8px; padding: 4px 8px;
+}
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 20px; margin-bottom: 24px; }
+.card-note { color: var(--text-2); margin: -6px 0 16px; }
+.ranked { display: grid; grid-template-columns: minmax(160px, 340px) 1fr; column-gap: 16px; row-gap: 6px; align-items: center; }
+.ranked .name { color: var(--text-1); text-align: right; }
+.track { position: relative; height: 32px; border-radius: 4px; outline: none; }
+.track:hover, .track:focus-visible { background: var(--hover); }
+.track:focus-visible { box-shadow: 0 0 0 2px var(--series); }
+.bar { position: absolute; left: 0; height: 11px; border-radius: 0 4px 4px 0; }
+.bar.reto { top: 4px; background: var(--series); }
+.bar.agent { top: 17px; background: var(--agent); }
+.tip { position: absolute; font-size: 12px; line-height: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tip.reto { top: 3px; }
+.tip.agent { top: 16px; color: var(--text-2); }
+.tip .delta { color: var(--text-2); margin-left: 6px; }
+.previous-mark {
+  position: absolute; top: 4px; width: 11px; height: 11px; margin-left: -5.5px; border-radius: 50%;
+  background: var(--surface); border: 2px solid var(--previous); box-shadow: 0 0 0 2px var(--surface);
+}
+.legend { display: flex; flex-wrap: wrap; gap: 16px; color: var(--text-2); margin-top: 12px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.key-bar { width: 16px; height: 8px; border-radius: 0 2px 2px 0; background: var(--series); }
+.key-bar.agent { background: var(--agent); }
+.key-line { width: 16px; height: 2px; background: var(--series); }
+.key-line.agent { background: var(--agent); }
+.key-ring { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--previous); }
+.key-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--series); }
+.key-dot.agent { background: var(--agent); }
+.multiples { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; }
+.multiple { border: 1px solid var(--border); border-radius: 10px; padding: 12px 12px 6px; outline: none; }
+.multiple:focus-visible { box-shadow: 0 0 0 2px var(--series); }
+.multiple .label { color: var(--text-2); min-height: 40px; }
+.multiple .value { font-size: 22px; font-weight: 600; }
+.multiple .value .delta { font-size: 13px; font-weight: 400; color: var(--text-2); margin-left: 6px; }
+.multiple .sub { font-size: 13px; color: var(--text-2); display: flex; align-items: center; gap: 6px; min-height: 19px; }
+.multiple svg { display: block; width: 100%; height: 96px; overflow: visible; }
+.multiple svg text { fill: var(--text-2); font-size: 10px; font-variant-numeric: tabular-nums; }
+details summary { cursor: pointer; font-weight: 600; }
+.table-wrap { overflow-x: auto; margin-top: 12px; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+th, td { padding: 6px 10px; border-bottom: 1px solid var(--grid); text-align: right; white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; white-space: normal; }
+th { color: var(--text-2); font-weight: 600; }
+.sources { color: var(--text-2); margin: 0; padding-left: 18px; }
+#tooltip {
+  position: fixed; z-index: 10; pointer-events: none; display: none; min-width: 140px; max-width: 300px;
+  background: var(--surface); color: var(--text-1); border: 1px solid var(--border); border-radius: 8px;
+  padding: 8px 10px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+}
+#tooltip .tt-value { font-size: 18px; font-weight: 600; }
+#tooltip .tt-line { color: var(--text-2); }
+#tooltip .tt-key { display: inline-block; width: 12px; height: 2px; vertical-align: middle; margin-right: 6px; background: var(--series); }
+#tooltip .tt-key.agent { background: var(--agent); }
+@media (max-width: 560px) {
+  .ranked { grid-template-columns: 1fr; }
+  .ranked .name { text-align: left; margin-top: 6px; }
+}
+</style>
+</head>
+<body>
+<main>
+  <h1>Reto Feedback</h1>
+  <p class="subtitle">In every feedback session, a fresh agent reads Reto.md and rates Reto's personality from 0 to 100 per category, then places Reto on the bell curve of the adult population as a percentile. The agent also estimates where it stands itself in every category that applies to it. Each session adds one point per category, so the charts show how the picture changes over time.</p>
+
+  <div class="controls">
+    <div class="control">Measure
+      <div class="segmented" role="radiogroup" aria-label="Measure" id="measure">
+        <button type="button" role="radio" data-measure="rating" aria-checked="true">Rating</button>
+        <button type="button" role="radio" data-measure="percentile" aria-checked="false">Percentile</button>
+        <button type="button" role="radio" data-measure="importance" aria-checked="false">Importance</button>
+      </div>
+    </div>
+    <label class="control">Session <select id="session"></select></label>
+  </div>
+
+  <section class="card">
+    <h2 id="ranked-title">Selected session</h2>
+    <p class="card-note" id="ranked-note"></p>
+    <div class="ranked" id="ranked"></div>
+    <div class="legend" id="ranked-legend"></div>
+  </section>
+
+  <section class="card">
+    <h2 id="bells-title">Against the average</h2>
+    <p class="card-note">Each curve is the adult population. The gray line marks the average, the blue marker where Reto stands, the orange marker where the agent places itself, and the shaded area the people Reto scores higher than.</p>
+    <div class="multiples" id="bells"></div>
+    <div class="legend" id="bells-legend"></div>
+  </section>
+
+  <section class="card">
+    <h2>Over time</h2>
+    <p class="card-note"><span id="multiples-scale">One chart per category, on the same scale from 0 to 100.</span> A category that a session did not rate shows a gap.</p>
+    <div class="multiples" id="multiples"></div>
+    <div class="legend" id="multiples-legend"></div>
+  </section>
+
+  <section class="card">
+    <details>
+      <summary>Table of all sessions</summary>
+      <div class="table-wrap"><table id="table"></table></div>
+    </details>
+  </section>
+
+  <section class="card">
+    <h2>Sessions</h2>
+    <ul class="sources" id="sources"></ul>
+  </section>
+</main>
+<div id="tooltip" role="status" aria-live="polite"></div>
+
+<script type="application/json" id="data">
+{
+  "sessions": [
+    {
+      "date": "2026-11-29",
+      "rater": "A fresh agent that read Reto.md",
+      "note": "The agent's own estimates, based only on what Reto.md records; it has no data about other people, so the percentiles are rough guesses with wide uncertainty.",
+      "agentNote": "The agent calls its self-estimates uncertain, because it judges itself poorly, and says they lean on the mistakes Reto.md records. It skipped the categories about how someone treats Claude, and added that its openness to disagreement risks tipping into giving in too readily.",
+      "ratings": [
+        { "category": "Precision in own wording", "rating": 95, "percentile": 98, "sd": 2.0, "agent": { "rating": 75, "percentile": 80, "sd": 0.8 } },
+        { "category": "Demand for precise answers from Claude", "rating": 95, "percentile": 98, "sd": 2.0 },
+        { "category": "Need to control each edit", "rating": 95, "percentile": 97, "sd": 1.9 },
+        { "category": "Preference for solutions that remove the cause over patches", "rating": 92, "percentile": 95, "sd": 1.6, "agent": { "rating": 60, "percentile": 60, "sd": 0.3 } },
+        { "category": "Wish for honest, unflattering feedback", "rating": 90, "percentile": 93, "sd": 1.5, "agent": { "rating": 70, "percentile": 70, "sd": 0.5 } },
+        { "category": "Thinks a design through to its end", "rating": 90, "percentile": 95, "sd": 1.6, "agent": { "rating": 65, "percentile": 65, "sd": 0.4 } },
+        { "category": "Prefers short answers over long ones", "rating": 90, "percentile": 90, "sd": 1.3, "agent": { "rating": 35, "percentile": 30, "sd": -0.5 } },
+        { "category": "Eye for visual detail", "rating": 88, "percentile": 90, "sd": 1.3, "agent": { "rating": 55, "percentile": 55, "sd": 0.1 } },
+        { "category": "Treats Claude as a partner", "rating": 85, "percentile": 92, "sd": 1.4 },
+        { "category": "Accepts rare imperfect cases instead of building safeguards", "rating": 85, "percentile": 80, "sd": 0.8, "agent": { "rating": 35, "percentile": 30, "sd": -0.5 } },
+        { "category": "Trusts realistic human behaviour over worst-case protection", "rating": 85, "percentile": 75, "sd": 0.7, "agent": { "rating": 40, "percentile": 35, "sd": -0.4 } },
+        { "category": "Improves a design by using it", "rating": 80, "percentile": 70, "sd": 0.5 },
+        { "category": "Willingness to drop work already done", "rating": 75, "percentile": 80, "sd": 0.8, "agent": { "rating": 65, "percentile": 65, "sd": 0.4 } },
+        { "category": "Openness to disagreement", "rating": 75, "percentile": 85, "sd": 1.0, "agent": { "rating": 85, "percentile": 85, "sd": 1.0 } },
+        { "category": "Patience with Claude's mistakes", "rating": 50, "percentile": 45, "sd": -0.1 },
+        { "category": "Willingness to let Claude act on its own", "rating": 15, "percentile": 5, "sd": -1.6 }
+      ]
+    },
+    {
+      "date": "2026-12-05",
+      "rater": "A fresh agent that read Reto.md",
+      "note": "These ratings are based only on Reto.md. The file is written by Claude, from a few weeks of work sessions, and it records mostly what Reto said to Claude, so the strong traits may be overstated and the population comparison is uncertain by about 10 percentile points. Shortcomings that recur in the file, such as skipped bookkeeping, losing the thread in dense answers and a memory of the rule files that drifts from their content, are rated as carefully as the strengths.",
+      "agentNote": "My self-estimates rely on the mistakes that Reto.md records about Claude: long reports, unchecked relays of a reviewer's claims, recorded insights that did not change behaviour, and building versions before naming their flaw. I can also not see the GUI the way Reto does, so my visual and usage-based ratings are low.",
+      "ratings": [
+        { "category": "Demand for precise answers from Claude", "rating": 95, "percentile": 99, "sd": 2.3, "importance": 1050 },
+        { "category": "Wish for honest, unflattering feedback", "rating": 93, "percentile": 98, "sd": 2.1, "importance": 565, "agent": { "rating": 55, "percentile": 55, "sd": 0.1 } },
+        { "category": "Need to control each edit", "rating": 92, "percentile": 98, "sd": 2.1, "importance": 370 },
+        { "category": "Prefers short answers over long ones", "rating": 92, "percentile": 97, "sd": 1.9, "importance": 540, "agent": { "rating": 35, "percentile": 30, "sd": -0.5 } },
+        { "category": "Preference for solutions that remove the cause over patches", "rating": 90, "percentile": 96, "sd": 1.8, "importance": 740, "agent": { "rating": 70, "percentile": 80, "sd": 0.8 } },
+        { "category": "Eye for visual detail", "rating": 90, "percentile": 97, "sd": 1.9, "importance": 510, "agent": { "rating": 50, "percentile": 50, "sd": 0.0 } },
+        { "category": "Treats Claude as a partner", "rating": 90, "percentile": 97, "sd": 1.9, "importance": 760 },
+        { "category": "Willingness to drop work already done", "rating": 90, "percentile": 96, "sd": 1.8, "importance": 620, "agent": { "rating": 60, "percentile": 65, "sd": 0.4 } },
+        { "category": "Accepts rare imperfect cases instead of building safeguards", "rating": 85, "percentile": 92, "sd": 1.4, "importance": 620, "agent": { "rating": 40, "percentile": 35, "sd": -0.4 } },
+        { "category": "Trusts realistic human behaviour over worst-case protection", "rating": 85, "percentile": 92, "sd": 1.4, "importance": 270, "agent": { "rating": 40, "percentile": 35, "sd": -0.4 } },
+        { "category": "Improves a design by using it", "rating": 85, "percentile": 92, "sd": 1.4, "importance": 290, "agent": { "rating": 45, "percentile": 40, "sd": -0.3 } },
+        { "category": "Thinks a design through to its end", "rating": 82, "percentile": 92, "sd": 1.4, "importance": 730, "agent": { "rating": 70, "percentile": 80, "sd": 0.8 } },
+        { "category": "Openness to disagreement", "rating": 80, "percentile": 88, "sd": 1.2, "importance": 540, "agent": { "rating": 65, "percentile": 70, "sd": 0.5 } },
+        { "category": "Precision in own wording", "rating": 62, "percentile": 75, "sd": 0.7, "importance": 420, "agent": { "rating": 70, "percentile": 80, "sd": 0.8 } },
+        { "category": "Patience with Claude's mistakes", "rating": 55, "percentile": 55, "sd": 0.1, "importance": 630 },
+        { "category": "Stays with an open question until it is closed", "rating": 45, "percentile": 40, "sd": -0.3, "importance": 210, "agent": { "rating": 70, "percentile": 75, "sd": 0.7 } },
+        { "category": "Accurate memory of own rules and of the code's current state", "rating": 40, "percentile": 35, "sd": -0.4, "importance": 160, "agent": { "rating": 45, "percentile": 40, "sd": -0.3 } },
+        { "category": "Ease in following dense explanations", "rating": 40, "percentile": 35, "sd": -0.4, "importance": 310, "agent": { "rating": 90, "percentile": 95, "sd": 1.6 } },
+        { "category": "Willingness to let Claude act on its own", "rating": 35, "percentile": 30, "sd": -0.5, "importance": 540 },
+        { "category": "Follow-through on bookkeeping", "rating": 35, "percentile": 25, "sd": -0.7, "importance": 160, "agent": { "rating": 40, "percentile": 30, "sd": -0.5 } }
+      ]
+    }
+  ]
+}
+</script>
+
+<script>
+(function () {
+  var data = JSON.parse(document.getElementById("data").textContent);
+  var sessions = data.sessions.slice().sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+  var categories = [];
+  sessions.forEach(function (s) {
+    s.ratings.forEach(function (r) { if (categories.indexOf(r.category) < 0) categories.push(r.category); });
+  });
+
+  var subjects = [
+    { key: "reto", name: "Reto", color: "var(--series)" },
+    { key: "agent", name: "Agent's self-estimate", color: "var(--agent)" }
+  ];
+  var state = { measure: "rating", session: sessions.length - 1 };
+  var measureNames = { rating: "Rating", percentile: "Percentile", importance: "Importance" };
+  var importanceMax = 0;
+  sessions.forEach(function (s) {
+    s.ratings.forEach(function (r) { if (typeof r.importance === "number") importanceMax = Math.max(importanceMax, r.importance); });
+  });
+
+  function scaleMax() {
+    return state.measure === "importance" ? importanceMax : 100;
+  }
+  var tooltip = document.getElementById("tooltip");
+  var svgNS = "http://www.w3.org/2000/svg";
+
+  function estimate(sessionIndex, category, subject) {
+    if (sessionIndex < 0) return null;
+    var list = sessions[sessionIndex].ratings;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].category === category) return subject === "agent" ? list[i].agent || null : list[i];
+    }
+    return null;
+  }
+
+  function value(sessionIndex, category, subject) {
+    var e = estimate(sessionIndex, category, subject);
+    return e && typeof e[state.measure] === "number" ? e[state.measure] : null;
+  }
+
+  function formatDelta(d) {
+    if (d === null) return "";
+    if (d === 0) return "±0";
+    return (d > 0 ? "+" : "−") + Math.abs(d);
+  }
+
+  function formatSd(sd) {
+    return (sd > 0 ? "+" : sd < 0 ? "−" : "") + Math.abs(sd).toFixed(1);
+  }
+
+  function ordinal(n) {
+    var tens = n % 100, ones = n % 10;
+    if (tens >= 11 && tens <= 13) return n + "th";
+    return n + (ones === 1 ? "st" : ones === 2 ? "nd" : ones === 3 ? "rd" : "th");
+  }
+
+  function el(tag, cls, text) {
+    var node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function svg(tag, attrs) {
+    var node = document.createElementNS(svgNS, tag);
+    for (var k in attrs) node.setAttribute(k, attrs[k]);
+    return node;
+  }
+
+  function keyed(cls, subject, text) {
+    var span = el("span");
+    span.appendChild(el("i", cls + (subject === "agent" ? " agent" : "")));
+    span.appendChild(document.createTextNode(text));
+    return span;
+  }
+
+  function showTooltip(rows, x, y) {
+    tooltip.replaceChildren();
+    rows.forEach(function (row) {
+      var line = el("div", row.strong ? "tt-value" : "tt-line");
+      if (row.subject) line.appendChild(el("span", "tt-key" + (row.subject === "agent" ? " agent" : "")));
+      line.appendChild(document.createTextNode(row.text));
+      tooltip.appendChild(line);
+    });
+    tooltip.style.display = "block";
+    var w = tooltip.offsetWidth, h = tooltip.offsetHeight;
+    var left = Math.min(x + 14, window.innerWidth - w - 8);
+    var top = y + h + 20 > window.innerHeight ? y - h - 12 : y + 14;
+    tooltip.style.left = Math.max(8, left) + "px";
+    tooltip.style.top = Math.max(8, top) + "px";
+  }
+
+  function hideTooltip() { tooltip.style.display = "none"; }
+
+  function tooltipRows(sessionIndex, category) {
+    var rows = [];
+    subjects.forEach(function (s) {
+      var e = estimate(sessionIndex, category, s.key);
+      var v = value(sessionIndex, category, s.key);
+      if (v === null) return;
+      var text = s.name + ": " + (state.measure === "percentile" ? ordinal(v) + " percentile" : v);
+      if (state.measure === "percentile" && typeof e.sd === "number") text += ", " + formatSd(e.sd) + " SD, " + (100 - v) + " % at or above";
+      var p = value(sessionIndex - 1, category, s.key);
+      if (p !== null) text += ", " + formatDelta(v - p) + " since " + sessions[sessionIndex - 1].date;
+      rows.push({ text: text, subject: s.key, strong: s.key === "reto" });
+    });
+    rows.push({ text: category });
+    rows.push({ text: measureNames[state.measure] + ", session " + sessions[sessionIndex].date });
+    return rows;
+  }
+
+  function renderControls() {
+    var select = document.getElementById("session");
+    select.replaceChildren();
+    sessions.forEach(function (s, i) {
+      var option = el("option", null, s.date);
+      option.value = String(i);
+      if (i === state.session) option.selected = true;
+      select.appendChild(option);
+    });
+    select.onchange = function () { state.session = Number(select.value); render(); };
+    document.querySelectorAll("#measure button").forEach(function (b) {
+      b.setAttribute("aria-checked", String(b.dataset.measure === state.measure));
+      b.onclick = function () { state.measure = b.dataset.measure; render(); };
+    });
+  }
+
+  function renderRanked() {
+    var container = document.getElementById("ranked");
+    var current = state.session, previous = current - 1;
+    container.replaceChildren();
+    document.getElementById("ranked-title").textContent = "Session " + sessions[current].date;
+    document.getElementById("ranked-note").textContent = sessions[current].rater + ". " + sessions[current].note + (sessions[current].agentNote ? " " + sessions[current].agentNote : "");
+    var rows = categories
+      .map(function (c) { return { category: c, v: value(current, c, "reto"), p: value(previous, c, "reto"), a: value(current, c, "agent") }; })
+      .filter(function (r) { return r.v !== null; })
+      .sort(function (x, y) { return y.v - x.v; });
+    var top = scaleMax();
+    function at(v, extra) { return "calc((100% - 72px) * " + (v / top) +(extra ? " + " + extra : "") + ")"; }
+    rows.forEach(function (r) {
+      container.appendChild(el("div", "name", r.category));
+      var track = el("div", "track");
+      track.tabIndex = 0;
+      track.setAttribute("aria-label", r.category + ": Reto " + r.v + (r.a !== null ? ", agent " + r.a : "") + (r.p !== null ? ", Reto " + formatDelta(r.v - r.p) + " since the session before" : ""));
+      var bar = el("div", "bar reto");
+      bar.style.width = at(r.v);
+      track.appendChild(bar);
+      if (r.p !== null) {
+        var mark = el("div", "previous-mark");
+        mark.style.left = at(r.p);
+        track.appendChild(mark);
+      }
+      var tip = el("div", "tip reto", String(r.v));
+      tip.style.left = at(Math.max(r.v, r.p === null ? 0 : r.p), "8px");
+      if (r.p !== null) tip.appendChild(el("span", "delta", formatDelta(r.v - r.p)));
+      track.appendChild(tip);
+      if (r.a !== null) {
+        var barAgent = el("div", "bar agent");
+        barAgent.style.width = at(r.a);
+        track.appendChild(barAgent);
+        var tipAgent = el("div", "tip agent", String(r.a));
+        tipAgent.style.left = at(r.a, "8px");
+        track.appendChild(tipAgent);
+      }
+      function show(ev) {
+        var box = track.getBoundingClientRect();
+        var x = ev && ev.clientX !== undefined ? ev.clientX : box.left + box.width / 2;
+        var y = ev && ev.clientY !== undefined ? ev.clientY : box.top;
+        showTooltip(tooltipRows(current, r.category), x, y);
+      }
+      track.addEventListener("pointermove", show);
+      track.addEventListener("pointerleave", hideTooltip);
+      track.addEventListener("focus", function () { show(); });
+      track.addEventListener("blur", hideTooltip);
+      container.appendChild(track);
+    });
+    var legend = document.getElementById("ranked-legend");
+    legend.replaceChildren();
+    legend.appendChild(keyed("key-bar", "reto", "Reto, " + measureNames[state.measure].toLowerCase() + " in session " + sessions[current].date));
+    if (state.measure !== "importance") legend.appendChild(keyed("key-bar", "agent", "Agent's self-estimate, where it applies"));
+    if (previous >= 0) legend.appendChild(keyed("key-ring", "reto", "Reto in session " + sessions[previous].date + "; the figure beside Reto's bar is the change since then"));
+  }
+
+  function renderBells() {
+    var container = document.getElementById("bells");
+    var current = state.session, previous = current - 1;
+    container.replaceChildren();
+    document.getElementById("bells-title").textContent = "Against the average, session " + sessions[current].date;
+    var rows = categories
+      .map(function (c) { return { category: c, e: estimate(current, c, "reto"), a: estimate(current, c, "agent"), p: estimate(previous, c, "reto") }; })
+      .filter(function (r) { return r.e && typeof r.e.sd === "number" && typeof r.e.percentile === "number"; })
+      .sort(function (x, y) { return y.e.sd - x.e.sd; });
+    rows.forEach(function (r) {
+      var card = el("div", "multiple");
+      card.tabIndex = 0;
+      card.appendChild(el("div", "label", r.category));
+      card.appendChild(el("div", "value", ordinal(r.e.percentile) + " percentile"));
+      card.appendChild(el("div", "sub", (100 - r.e.percentile) + " % of people at or above"));
+      var agentLine = el("div", "sub");
+      if (r.a && typeof r.a.percentile === "number") {
+        agentLine.appendChild(el("i", "key-dot agent"));
+        agentLine.appendChild(document.createTextNode("Agent: " + ordinal(r.a.percentile) + " percentile"));
+      }
+      card.appendChild(agentLine);
+      var chart = svg("svg", { role: "img" });
+      card.appendChild(chart);
+      container.appendChild(card);
+
+      var width = chart.clientWidth || 240, height = 96;
+      var padL = 6, padR = 6, padT = 8, padB = 18, range = 3;
+      chart.setAttribute("viewBox", "0 0 " + width + " " + height);
+      chart.setAttribute("aria-label", r.category + ": Reto at the " + ordinal(r.e.percentile) + " percentile" + (r.a && typeof r.a.percentile === "number" ? ", agent at the " + ordinal(r.a.percentile) + " percentile" : ""));
+      function clamp(sd) { return Math.max(-range, Math.min(range, sd)); }
+      function xAt(sd) { return padL + (clamp(sd) + range) / (2 * range) * (width - padL - padR); }
+      function yAt(sd) { return padT + (1 - Math.exp(-sd * sd / 2)) * (height - padT - padB); }
+      function curve(from, to) {
+        var d = "", steps = 60;
+        for (var i = 0; i <= steps; i++) {
+          var sd = from + (to - from) * i / steps;
+          d += (i === 0 ? "M" : " L") + xAt(sd).toFixed(1) + "," + yAt(sd).toFixed(1);
+        }
+        return d;
+      }
+      function marker(sd, color) {
+        var s = clamp(sd);
+        chart.appendChild(svg("line", { x1: xAt(s), x2: xAt(s), y1: yAt(s), y2: base, stroke: color, "stroke-width": 2 }));
+        chart.appendChild(svg("circle", { cx: xAt(s), cy: yAt(s), r: 5, fill: color, stroke: "var(--surface)", "stroke-width": 2 }));
+      }
+      var base = yAt(range);
+      var sdReto = clamp(r.e.sd);
+      chart.appendChild(svg("path", { d: curve(-range, sdReto) + " L" + xAt(sdReto) + "," + base + " L" + xAt(-range) + "," + base + " Z", fill: "var(--series-wash)" }));
+      chart.appendChild(svg("line", { x1: padL, x2: width - padR, y1: base, y2: base, stroke: "var(--axis)", "stroke-width": 1, "shape-rendering": "crispEdges" }));
+      chart.appendChild(svg("line", { x1: xAt(0), x2: xAt(0), y1: yAt(0), y2: base, stroke: "var(--axis)", "stroke-width": 1, "shape-rendering": "crispEdges" }));
+      chart.appendChild(svg("path", { d: curve(-range, range), fill: "none", stroke: "var(--previous)", "stroke-width": 1.5 }));
+      [-2, -1, 1, 2].forEach(function (sd) {
+        chart.appendChild(svg("line", { x1: xAt(sd), x2: xAt(sd), y1: base, y2: base + 3, stroke: "var(--axis)", "stroke-width": 1 }));
+      });
+      [[0, "average"], [-2, "−2 SD"], [2, "+2 SD"]].forEach(function (tick) {
+        var t = svg("text", { x: xAt(tick[0]), y: height - 3, "text-anchor": "middle" }); t.textContent = tick[1]; chart.appendChild(t);
+      });
+      if (r.p && typeof r.p.sd === "number") {
+        chart.appendChild(svg("circle", { cx: xAt(r.p.sd), cy: yAt(clamp(r.p.sd)), r: 4, fill: "var(--surface)", stroke: "var(--previous)", "stroke-width": 2 }));
+      }
+      if (r.a && typeof r.a.sd === "number") marker(r.a.sd, "var(--agent)");
+      marker(r.e.sd, "var(--series)");
+
+      function rows() {
+        var list = [{ text: "Reto: " + ordinal(r.e.percentile) + " percentile, " + formatSd(r.e.sd) + " SD, " + (100 - r.e.percentile) + " % at or above", subject: "reto", strong: true }];
+        if (r.a && typeof r.a.percentile === "number") list.push({ text: "Agent's self-estimate: " + ordinal(r.a.percentile) + " percentile, " + formatSd(r.a.sd) + " SD", subject: "agent" });
+        if (r.p && typeof r.p.percentile === "number") list.push({ text: "Reto " + formatDelta(r.e.percentile - r.p.percentile) + " percentile points since " + sessions[previous].date });
+        list.push({ text: r.category });
+        list.push({ text: "Session " + sessions[current].date });
+        return list;
+      }
+      card.addEventListener("pointermove", function (ev) { showTooltip(rows(), ev.clientX, ev.clientY); });
+      card.addEventListener("pointerleave", hideTooltip);
+      card.addEventListener("focus", function () { var box = card.getBoundingClientRect(); showTooltip(rows(), box.left + box.width / 2, box.top); });
+      card.addEventListener("blur", hideTooltip);
+    });
+    var legend = document.getElementById("bells-legend");
+    legend.replaceChildren();
+    legend.appendChild(keyed("key-dot", "reto", "Reto in session " + sessions[current].date));
+    legend.appendChild(keyed("key-dot", "agent", "Agent's self-estimate, where it applies"));
+    if (previous >= 0) legend.appendChild(keyed("key-ring", "reto", "Reto in session " + sessions[previous].date));
+  }
+
+  function renderMultiples() {
+    var container = document.getElementById("multiples");
+    container.replaceChildren();
+    var times = sessions.map(function (s) { return Date.parse(s.date); });
+    var tMin = times[0], tMax = times[times.length - 1];
+    var top = scaleMax();
+    document.getElementById("multiples-scale").textContent = "One chart per category, on the same scale from 0 to " + top + ".";
+    categories.forEach(function (category) {
+      var card = el("div", "multiple");
+      card.tabIndex = 0;
+      card.appendChild(el("div", "label", category));
+      var v = value(state.session, category, "reto"), p = value(state.session - 1, category, "reto");
+      var valueLine = el("div", "value", v === null ? "–" : String(v));
+      if (v !== null && p !== null) valueLine.appendChild(el("span", "delta", formatDelta(v - p) + " since " + sessions[state.session - 1].date));
+      card.appendChild(valueLine);
+      var a = value(state.session, category, "agent");
+      var agentLine = el("div", "sub");
+      if (a !== null) {
+        agentLine.appendChild(el("i", "key-line agent"));
+        agentLine.appendChild(document.createTextNode("Agent: " + a));
+      }
+      card.appendChild(agentLine);
+      var chart = svg("svg", { role: "img" });
+      card.appendChild(chart);
+      container.appendChild(card);
+
+      var width = chart.clientWidth || 240, height = 96;
+      var padL = 22, padR = 10, padT = 8, padB = 18;
+      chart.setAttribute("viewBox", "0 0 " + width + " " + height);
+      chart.setAttribute("aria-label", category + ", " + measureNames[state.measure] + " per session: " + sessions.map(function (s, i) {
+        var x = value(i, category, "reto"), y = value(i, category, "agent");
+        return s.date + " Reto " + (x === null ? "not rated" : x) + (y === null ? "" : ", agent " + y);
+      }).join("; "));
+      function xAt(i) {
+        if (tMax === tMin) return padL + (width - padL - padR) / 2;
+        return padL + (times[i] - tMin) / (tMax - tMin) * (width - padL - padR);
+      }
+      function yAt(val) { return padT + (1 - val / top) * (height - padT - padB); }
+      [0, top / 2, top].forEach(function (g) {
+        chart.appendChild(svg("line", { x1: padL, x2: width - padR, y1: yAt(g), y2: yAt(g), stroke: g === 0 ? "var(--axis)" : "var(--grid)", "stroke-width": 1, "shape-rendering": "crispEdges" }));
+        var t = svg("text", { x: padL - 6, y: yAt(g) + 3, "text-anchor": "end" }); t.textContent = String(g); chart.appendChild(t);
+      });
+      var first = svg("text", { x: xAt(0), y: height - 3, "text-anchor": sessions.length > 1 ? "start" : "middle" }); first.textContent = sessions[0].date; chart.appendChild(first);
+      if (sessions.length > 1) {
+        var last = svg("text", { x: xAt(sessions.length - 1), y: height - 3, "text-anchor": "end" }); last.textContent = sessions[sessions.length - 1].date; chart.appendChild(last);
+      }
+      subjects.slice().reverse().forEach(function (s) {
+        var segments = [], seg = [];
+        sessions.forEach(function (session, i) {
+          var val = value(i, category, s.key);
+          if (val === null) { if (seg.length) segments.push(seg); seg = []; }
+          else seg.push([xAt(i), yAt(val)]);
+        });
+        if (seg.length) segments.push(seg);
+        segments.forEach(function (points) {
+          if (points.length < 2) return;
+          if (s.key === "reto") {
+            var area = "M" + points[0][0] + "," + yAt(0) + points.map(function (pt) { return " L" + pt[0] + "," + pt[1]; }).join("") + " L" + points[points.length - 1][0] + "," + yAt(0) + " Z";
+            chart.appendChild(svg("path", { d: area, fill: "var(--series-wash)" }));
+          }
+          chart.appendChild(svg("path", { d: "M" + points.map(function (pt) { return pt[0] + "," + pt[1]; }).join(" L"), fill: "none", stroke: s.color, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+        });
+        sessions.forEach(function (session, i) {
+          var val = value(i, category, s.key);
+          if (val === null) return;
+          chart.appendChild(svg("circle", { cx: xAt(i), cy: yAt(val), r: i === state.session ? 5 : 4, fill: s.color, stroke: "var(--surface)", "stroke-width": 2 }));
+        });
+      });
+      var cross = svg("line", { y1: padT, y2: height - padB, stroke: "var(--axis)", "stroke-width": 1, visibility: "hidden" });
+      chart.appendChild(cross);
+      var focusIndex = state.session;
+      function nearest(clientX) {
+        var box = chart.getBoundingClientRect();
+        var x = (clientX - box.left) / box.width * width;
+        var best = 0;
+        for (var i = 1; i < sessions.length; i++) if (Math.abs(xAt(i) - x) < Math.abs(xAt(best) - x)) best = i;
+        return best;
+      }
+      function point(i, clientX, clientY) {
+        focusIndex = i;
+        cross.setAttribute("x1", xAt(i)); cross.setAttribute("x2", xAt(i));
+        cross.setAttribute("visibility", "visible");
+        var box = chart.getBoundingClientRect();
+        showTooltip(tooltipRows(i, category), clientX !== undefined ? clientX : box.left + xAt(i) / width * box.width, clientY !== undefined ? clientY : box.top);
+      }
+      function clear() { cross.setAttribute("visibility", "hidden"); hideTooltip(); }
+      chart.addEventListener("pointermove", function (ev) { point(nearest(ev.clientX), ev.clientX, ev.clientY); });
+      chart.addEventListener("pointerleave", clear);
+      card.addEventListener("focus", function () { point(focusIndex); });
+      card.addEventListener("blur", clear);
+      card.addEventListener("keydown", function (ev) {
+        if (ev.key === "ArrowLeft" && focusIndex > 0) { point(focusIndex - 1); ev.preventDefault(); }
+        if (ev.key === "ArrowRight" && focusIndex < sessions.length - 1) { point(focusIndex + 1); ev.preventDefault(); }
+      });
+    });
+    var legend = document.getElementById("multiples-legend");
+    legend.replaceChildren();
+    legend.appendChild(keyed("key-line", "reto", "Reto"));
+    if (state.measure !== "importance") legend.appendChild(keyed("key-line", "agent", "Agent's self-estimate, where it applies"));
+  }
+
+  function renderTable() {
+    var table = document.getElementById("table");
+    table.replaceChildren();
+    var columns = [["reto", "rating", "Reto rating"], ["reto", "percentile", "Reto percentile"], ["reto", "sd", "Reto SD"], ["reto", "importance", "Reto importance"],
+      ["agent", "rating", "Agent rating"], ["agent", "percentile", "Agent percentile"], ["agent", "sd", "Agent SD"]];
+    var head = el("tr");
+    head.appendChild(el("th", null, "Category"));
+    sessions.forEach(function (s) { columns.forEach(function (c) { head.appendChild(el("th", null, s.date + " " + c[2])); }); });
+    var thead = el("thead"); thead.appendChild(head); table.appendChild(thead);
+    var tbody = el("tbody");
+    categories.forEach(function (category) {
+      var tr = el("tr");
+      tr.appendChild(el("td", null, category));
+      sessions.forEach(function (s, i) {
+        columns.forEach(function (c) {
+          var e = estimate(i, category, c[0]);
+          var x = e && typeof e[c[1]] === "number" ? e[c[1]] : null;
+          tr.appendChild(el("td", null, x === null ? "–" : c[1] === "sd" ? formatSd(x) : String(x)));
+        });
+      });
+      tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+  }
+
+  function renderSources() {
+    var list = document.getElementById("sources");
+    list.replaceChildren();
+    sessions.forEach(function (s) { list.appendChild(el("li", null, s.date + ": " + s.rater + ". " + s.note + (s.agentNote ? " " + s.agentNote : ""))); });
+  }
+
+  function render() {
+    hideTooltip();
+    renderControls();
+    renderRanked();
+    renderBells();
+    renderMultiples();
+    renderTable();
+    renderSources();
+  }
+
+  var resizeTimer;
+  window.addEventListener("resize", function () { clearTimeout(resizeTimer); resizeTimer = setTimeout(function () { renderBells(); renderMultiples(); }, 120); });
+  render();
+})();
+</script>
+</body>
+</html>

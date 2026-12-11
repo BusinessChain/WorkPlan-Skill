@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Give the Miner its Wallets</Name><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Description># Problem
+
+Every node key is a key of the Miner, but the two Wallets of BTokenCore that hold them belong to Blockchain: the base constructor of Blockchain creates a Wallet for every blockchain. All their uses are mining work. BlockchainBToken uses its Wallet for the coinbase in CreateTXCoinbase, for the withdrawal of the Miner's revenue in CreateTXsRevenueMiner and for the entry "wallet" of its snapshot. AnchorerBitcoin uses the Wallet of BlockchainBitcoin, reached through BlockchainParent.Wallet, to recognize its owned outputs, for the change of its anchors and to sign them. Miner reports BlockchainParent.Wallet.AddressAccountReceiving as "addressFunding", and Node reads and fills both Wallets for the backup and the import of the Miner's keys.
+
+The chain view of the GUI still shows, in the BToken blockchain, a panel "Wallet" with the receiving address of the Wallet of BlockchainBToken, the coinbase address of the Miner. It looks like a wallet of the operator, while the operator's wallet is the Wallet of BTokenGUI in its own view.
+
+The operator cannot get bitcoin back out of the Miner: when the operator sent more bitcoin to the funding address than intended, the surplus stays in the Wallet of BlockchainBitcoin.
+
+# Wallet ownership
+
+The Wallets move from Blockchain to their users: the Miner owns the BToken Wallet, which receives the coinbase, and AnchorerBitcoin owns the Bitcoin Wallet, which funds the anchors, receives their change and signs them. Blockchain no longer creates a Wallet. The Wallet of BTokenGUI, which holds the operator's key and lives only in the GUI, stays as it is.
+
+# Coinbase address
+
+The coinbase address is data of the Miner like the funding address, so the snapshot of the Miner reports it and the miner panel shows it. The entry "wallet" leaves the snapshot of BlockchainBToken, and the panel "Wallet" with AddressReceiving leaves the chain view and BTokenGUI/Models/Blockchain.cs.
+
+# Bitcoin withdrawal
+
+As withdrawRevenueMiner moves the Miner's BToken revenue into the Wallet of BTokenGUI, a new RPC method lets the operator move bitcoin out of the Wallet of AnchorerBitcoin. Because the GUI holds no Bitcoin wallet, the operator enters an external Bitcoin address, the value and the fee, and AnchorerBitcoin builds, signs and sends a Bitcoin transaction to that address. It spends only owned outputs that no unconfirmed anchor spends, so a withdrawal never invalidates an anchor in flight. A lost withdrawal is ordered again like a lost revenue withdrawal, so it gets no resend.
+
+# Coinbase keys
+
+The BToken Wallet of the Miner holds one key for each of the 2048 account segments, found once by generating keys until every segment has one, which takes seconds. CreateTXCoinbase pays a key whose account exists, or else a key whose account segment is open, instead of generating a new key when the newest key cannot receive. A new key could not help either, because it would land in one of the segments that already have a key. So the Wallet never grows after its creation, a backup of the Miner's keys stays valid permanently, and the backup, the import and withdrawRevenueMiner handle a fixed set of keys. The cost is a backup of about 2048 keys.
+
+This is a later step than the wallet ownership, because it changes how the Wallet picks its keys, not who owns it.
+
+# RPC server
+
+RPCServer only ever serves as the adapter of Node, so it becomes the class RPCServer nested in Node, where the nesting names whose adapter it is, and takes over the API methods of Node that only it calls: StartMining, StopMining, GetSnapshotState, CreateTXBTokenUnsigned, SubmitTXBTokenSigned, GetKeysMiner, WithdrawRevenueMiner, ImportKeysMiner, GetAccount, GetTXsAccount and GetBalanceAccount. Node keeps the creation of its components and Start. The hosts ConsoleHost and NodeService of BTokenGUI.Android create Node.RPCServer instead of RPCServer.
+
+# Open decisions
+
+Whether and how the GUI shows the transactions the Wallet of BTokenGUI stores, which no view lists yet.
+
+Where the GUI shows the BToken balance of the Miner's coinbase keys, which no view shows since "balanceWallet" left the snapshot of BlockchainBToken.
+
+Whether CreateTXsRevenueMiner moves from BlockchainBToken into Miner, which would then build the withdrawal from GetBalanceAccount and CreateTXBTokenUnsigned of BlockchainBToken instead of handing its Wallet to BlockchainBToken.
+
+How an existing BToken Wallet of the Miner, which holds keys for only some segments, reaches one key for every segment, for example by generating the missing keys once when it loads.</Description><Subplans><Subplan><Number>5</Number><Name>Withdraw Bitcoin</Name><Description>Operator moves bitcoin out of the Anchorer</Description><Implementation><Name>Withdraw Bitcoin</Name><Solution># Withdrawal in AnchorerBitcoin
+
+AnchorerBitcoin gets CreateTXWithdrawal(byte[] iDAccountTarget, long value, long fee), which builds, signs and sends a Bitcoin transaction with one P2PKH output of value to iDAccountTarget and returns it. It throws a ProtocolException when value is below VALUE_DUST_P2PKH or when the free outputs do not reach value plus fee.
+
+The free outputs are the owned outputs with HeightSpent 0 that neither an unconfirmed anchor nor a pending withdrawal spends. TryCreateTXAnchor computes them today inline from LoadAnchorsUnconfirmed; this computation moves into a method LoadOutputsFree(List&lt;TXBitcoin&gt; anchorsUnconfirmed) that both TryCreateTXAnchor and CreateTXWithdrawal use, so the exclusion rule exists once.
+
+CreateTXWithdrawal takes free outputs from the largest down until their sum reaches value plus fee, at most COUNT_INPUTS_MAX of them. The change, valueSpent minus value minus fee, goes as a P2PKH output to Wallet.Hash160KeyPublicReceiving when it is at least VALUE_DUST_P2PKH, and otherwise stays in the fee. The transaction keeps LockTime 0 and is signed with tX.Serialize(Wallet, outputsSpent.Select(o =&gt; o.IDAccount).ToList()) and sent with Network.SendTX, like an anchor. It is not stored for a resend, as the plan decides.
+
+So that no later anchor spends an output of a pending withdrawal, AnchorerBitcoin keeps the IDs of the outputs that its withdrawals spend in a HashSet IDsOutputWithdrawn, which LoadOutputsFree excludes. InsertBlockParentFunds removes an ID from the set when it marks that output spent, and GetFunds also subtracts the value of the outputs in the set. The set lives only in memory: after a restart, an output of a withdrawal that is still unconfirmed counts as free again, so an anchor may conflict with it until the withdrawal is mined. This limitation was accepted while the Excel message was pending and stays open for Reto to decide.
+
+Base58CheckToBinary accepts only addresses with version byte 0x00, so the target must be a legacy P2PKH Bitcoin address starting with 1; SegWit and Taproot addresses are rejected with its FormatException.
+
+# Withdrawal RPC
+
+RPCServer gets the RPC method "withdrawBitcoin" with the parameters address, value and fee. Its method WithdrawBitcoin(string address, long value, long fee) converts the address with Base58CheckToBinary, calls Node.AnchorerBitcoin.CreateTXWithdrawal inside Node.BlockchainBToken.RunLocked, because anchors are created under the same semaphore, and returns "hash" of the transaction and "value" and "fee" as sent.
+
+# Withdrawal GUI
+
+The miner panel of BTokenGUI/Views/ChainView.axaml gets, below the funding address, a field for the Bitcoin address, one for the value and one for the fee in satoshis, laid out like the budget field, and a button "Withdraw bitcoin". BTokenGUI/Models/Miner.cs gets the observable properties AddressWithdrawal, ValueWithdrawal, FeeWithdrawal and StateWithdrawalLast, and a RelayCommand WithdrawBitcoin that sends "withdrawBitcoin" with MainViewModel.SendRequest and sets StateWithdrawalLast to "Sent withdrawal {hash}." or to the exception message, as WithdrawRevenueMiner in BTokenGUI/Models/Wallet.cs does with StatePaymentLast. The panel shows StateWithdrawalLast below the button.</Solution><ImplementerItem>2</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Withdrawal RPC</Name><Description>AnchorerBitcoin sends a withdrawal through RPC</Description><Committed>true</Committed><Status></Status></Item><Item><Number>2</Number><Name>Withdrawal GUI</Name><Description>Miner panel orders a Bitcoin withdrawal</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>4</Number><Name>Show Coinbase</Name><Description>Miner panel shows coinbase address, Wallet panel leaves</Description><Implementation><Name>Show Coinbase</Name><Solution># Coinbase address
+
+Miner gets the field IDAccountCoinbaseLast, which MineBlock sets to iDAccountCoinbase right after the key choice, and GetSnapshotState of Miner reports it as "addressCoinbase" with IDAccountCoinbaseLast?.BinaryToBase58Check(), so the entry is null until the Miner's first round with a key. Because the Wallet of the Miner holds one key for each account segment, there is no single coinbase address any more; the snapshot reports the address of the last block the Miner built, which changes only when that key's account can no longer receive. This choice was made while the Excel message was pending and stays open for Reto to confirm.
+
+BTokenGUI/Models/Miner.cs gets the observable property AddressCoinbase, which Update fills from "addressCoinbase" with GetString, next to AddressFunding. The miner panel in BTokenGUI/Views/ChainView.axaml shows it below the funding address as "Coinbase address: {0}", visible only when AddressCoinbase is not null, with the converter ObjectConverters.IsNotNull as the panel "Wallet" uses it today.
+
+# Wallet panel
+
+The panel "Wallet" with AddressReceiving leaves ChainView.axaml, and the property AddressReceiving and its filling from the entry "wallet" leave BTokenGUI/Models/Blockchain.cs. BlockchainBToken no longer reports the entry "wallet" since the step "Move Wallets", so the panel has stayed hidden since then.</Solution><ImplementerItem>2</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Coinbase address</Name><Description>Miner panel shows the last coinbase address</Description><Committed>true</Committed><Status></Status></Item><Item><Number>2</Number><Name>Wallet panel</Name><Description>Wallet panel leaves the chain view</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>3</Number><Name>Cover Segments</Name><Description>Miner Wallet holds one key per segment</Description><Implementation><Name>Cover Segments</Name><Solution># Segment keys
+
+Wallet has AddKeys(List&lt;string&gt; keysPrivateDecimal), which sets every key it does not own yet and appends all new keys to its file in one write, so that adding about 2048 keys does not reread the growing file once per key. AddKeys replaced AddKey and AddKeyGenerated: the constructor of Wallet calls AddKeys([Crypto.GenerateKeyPrivate()]) for an empty file, GetHash160KeyReceiving does the same until the item "Coinbase choice" removes it, and ImportKeysMiner in RPCServer calls AddKeys on the Wallet of AnchorerBitcoin and on the Wallet of the Miner. Crypto has GetHash160KeyPublic(keyPrivate), which AddKeys and the Miner use instead of Crypto.ComputeHash160(Crypto.GetKeyPublic(key)).
+
+Miner is nested in BlockchainBToken and lives in BTokenCore/BToken/Miner.cs, so it reaches DatabaseAccounts, COUNT_SEGMENTS and the TXPool directly while they keep their private and protected access; Node declares its field as BlockchainBToken.Miner MinerBToken. Its constructor calls Wallet.AddKeys(CreateKeysCoveringSegments()) right after creating the Wallet. CreateKeysCoveringSegments collects the segments the Wallet's keys already cover with DatabaseAccounts.GetIndexSegment, generates keys until all COUNT_SEGMENTS segments are covered, and returns only the keys that cover a new segment. For a new Wallet this creates the full set, and for an existing Wallet it adds the missing keys once on its next start; afterwards it returns no key. Covering all segments took 15324 generated keys and 5.2 seconds on the desktop; Android is not measured.
+
+MineBlock of Miner picks the coinbase key and passes only its ID to CreateBlockNext(byte[] iDAccountCoinbase), which hands it to CreateTXCoinbase, so BlockchainBToken takes no Wallet any more. Until the item "Coinbase choice", MineBlock picks it with Wallet.GetHash160KeyReceiving(Blockchain.TXPool.CanReceive).
+
+# Coinbase choice
+
+MineBlock picks the coinbase key with Wallet.FindHash160Key(Blockchain.TXPool.IsAccountExistingNext) ?? Wallet.FindHash160Key(Blockchain.TXPool.CanReceive), so it prefers a key whose account exists and otherwise takes a key whose account segment is open. When no key qualifies, it reports the round as skipped with "no key of the Miner's Wallet can receive the coinbase."; a new key could not help in that case, because it would land in a segment that already has a key.
+
+The key choice needs the accounts at the tip, so the check that the accounts are at the tip moves from CreateBlockNext into MineBlock, before the key choice, with the same skip message "the accounts are not at the tip."; CreateBlockNext has no other caller.
+
+FindHash160KeyFunding of Wallet, which no code calls, becomes FindHash160Key, and IsAccountExistingNext of PoolTXBToken becomes internal, because Miner is nested in BlockchainBToken but not in PoolTXBToken. GetHash160KeyReceiving leaves Wallet. KeyPublicReceiving, Hash160KeyPublicReceiving and AddressAccountReceiving stay, because the Bitcoin Wallet of AnchorerBitcoin uses them for the change of its anchors and for "addressFunding".
+
+# Outside the code base
+
+BTokenCore-Testbench is not part of the solution of BTokenGUI, so this step does not touch it.</Solution><ImplementerItem>2</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Segment keys</Name><Description>Miner Wallet generates one key per segment</Description><Committed>true</Committed><Status></Status></Item><Item><Number>2</Number><Name>Coinbase choice</Name><Description>Coinbase reuses a key that can receive</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>2</Number><Name>Nest RPCServer</Name><Description>RPCServer nests in Node, takes API methods</Description><Implementation><Name>Nest RPCServer</Name><Solution># Nesting
+
+Node becomes public partial class Node, and RPCServer.cs wraps the class RPCServer in a second partial declaration of Node, so that RPCServer keeps its own file as AnchorerBitcoin does inside BlockchainBitcoin. RPCServer stays public with its constructor RPCServer(Node node, int port) and Start, because the hosts live in other assemblies. Program.cs of ConsoleHost and NodeService.cs of BTokenGUI.Android create new Node.RPCServer(node, port) instead of new RPCServer(node, port).
+
+# API methods
+
+The methods StartMining, StopMining, GetSnapshotState, CreateTXBTokenUnsigned, GetKeysMiner, WithdrawRevenueMiner, ImportKeysMiner, GetAccount, GetTXsAccount, GetBalanceAccount and SubmitTXBTokenSigned move from Node into RPCServer with their signatures and bodies unchanged, except that they reach the components through the field Node of RPCServer, such as Node.BlockchainBToken.RunLocked and Node.MinerBToken. Respond in RPCServer then calls them directly, without the prefix Node. Node keeps its fields, its constructor, OpenDatabase and Start; its using LiteDB stays for OpenDatabase.
+
+# Outside the code base
+
+TestRPCServer of BTokenCore-Testbench creates new RPCServer(node, portRPC) but is not part of the solution of BTokenGUI, so this step does not touch it.</Solution><ImplementerItem>2</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Nest RPCServer</Name><Description>RPCServer nests in Node, hosts updated</Description><Committed>true</Committed><Status></Status></Item><Item><Number>2</Number><Name>Move API</Name><Description>Node's API methods move into RPCServer</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>1</Number><Name>Move Wallets</Name><Description>Blockchain's Wallets move to Miner and AnchorerBitcoin</Description><Implementation><Name>Move Wallets</Name><Solution># Wallet construction
+
+The constructor of Wallet takes the name of the token instead of a file path and builds the path "Wallet" + nameToken + "/wallet" itself, so that every owner creates its Wallet with new Wallet(nameToken) and the existing key files WalletBToken/wallet and WalletBitcoin/wallet stay in use without migration. This change belongs to the item "Miner Wallet", whose Miner is the first new owner; until the item "Anchorer Wallet" the base constructor of Blockchain also calls new Wallet(nameToken).
+
+# Miner Wallet
+
+Miner gets the field Wallet, created in its constructor with new Wallet(blockchain.NameToken). BlockchainBToken keeps the logic that needs its TXPool, so it receives the Wallet as a parameter: CreateBlockNext(Wallet wallet) hands it to CreateTXCoinbase, which calls wallet.GetHash160KeyReceiving(TXPool.CanReceive), and CreateTXsRevenueMiner(Wallet wallet, byte[] iDAccountTarget, long fee) iterates, reads the public keys of and signs with that Wallet. MineBlock in Miner calls Blockchain.CreateBlockNext(Wallet), and TransferRevenueMiner in Node calls BlockchainBToken.CreateTXsRevenueMiner(Miner.Wallet, iDAccount, fee).
+
+The entry "wallet" with addressReceiving leaves GetSnapshotState of BlockchainBToken, because BlockchainBToken no longer has a Wallet. The GUI reads this entry with TryGetProperty in BTokenGUI/Models/Blockchain.cs, so the panel "Wallet" of the chain view just stays hidden; removing the panel and reporting the coinbase address in the snapshot of the Miner belong to the later step about the coinbase address.
+
+GetKeysMiner and ImportKeysMiner in Node read and fill Miner.Wallet for the entry "bToken".
+
+# Anchorer Wallet
+
+The abstract class Anchorer nested in Miner gets the field Wallet, created in its constructor with new Wallet(blockchainParent.NameToken), because every anchorer funds its anchors from a Wallet of its parent token and Miner reaches the anchorer only through Anchorer. AnchorerBitcoin replaces BlockchainParent.Wallet by Wallet in InsertBlockParentFunds for IsKeyOwned, in the creation of the anchor for the outputs to Hash160KeyPublicReceiving and in tXAnchor.Serialize.
+
+GetSnapshotState of Miner reports AnchorerParent.Wallet.AddressAccountReceiving as "addressFunding".
+
+Node keeps the AnchorerBitcoin it creates in a new field AnchorerBitcoin and passes that field to the constructor of Miner; GetKeysMiner and ImportKeysMiner read and fill AnchorerBitcoin.Wallet for the entry "bitcoin".
+
+The field Wallet and its creation leave Blockchain, so no blockchain owns a Wallet any more.
+
+# Outside the code base
+
+BTokenCore-Testbench is not part of the solution of BTokenGUI and uses its own type Blockchain.Wallet, so this step does not touch it.</Solution><ImplementerItem>2</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Miner Wallet</Name><Description>Miner owns the BToken Wallet for coinbase</Description><Committed>true</Committed><Status></Status></Item><Item><Number>2</Number><Name>Anchorer Wallet</Name><Description>Anchorer owns the Bitcoin Wallet, Blockchain none</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan></Subplans></Plan>

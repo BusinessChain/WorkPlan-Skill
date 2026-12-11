@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Show Block Age By Compressing Block Gaps</Name><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Description># Goal
+The mining view shows how much time has passed since each blockchain's tip arrived, as an analog indication that fits the view's machine metaphor, readable at a glance without text and without mental arithmetic.
+
+# Compression of the block gaps
+The gaps between the blocks are a cascade of gas chambers, and the blocks are the membranes between them. An invisible plunger pushes the tip to the left with an ever greater force, and the gas compresses non-linearly: fast at first, then ever slower, so that a gap always remains between the blocks. The distance the tip has moved to the left is the scale of the time since the tip arrived. Users get a feeling over time for what a given distance means.
+
+All gaps keep compressing for the blocks' whole lifetime, so all blocks move to the left, but the further a block stands from the tip, the smaller its shift. This decay needs friction on the rail, because without it the equal pressure would make all gaps equal. The gaps therefore no longer record single block intervals.
+
+Both blockchains share one compression law, so that the same displacement means the same absolute time on both rails. The force reaches one unit after 10 minutes, and the friction costs one unit of force per block; both values are starting points for tuning.
+
+# Time base
+The time a block arrived is the timestamp of its header, so that the positions follow from the shown blocks' timestamps and the current time and are already correct when the application starts.
+
+The Bitcoin headers in the node's snapshot carry this timestamp in the field unixTimeSeconds, but the BToken headers do not. In BTokenCore, the snapshot of a BToken header therefore sends the timestamp of its HeaderParent, the Bitcoin block that anchors it, in the same field. Every BToken block in the chain is anchored, because the node rolls back unanchored tips at startup. Only mined blocks still awaiting their anchor have no HeaderParent, and they sit on the shelf, not on the rail.
+
+# New tip
+The mining view always shows the last three blocks. A new tip takes the pole position, the right end of the rail, where it stands at the full spacing from its predecessor. The older blocks keep their gaps and slide to the left by one slot distance minus the former tip's displacement, which gives the new tip this full spacing, and the oldest block slides away as it already does. From then on the plunger pushes the new tip.
+
+# Rail
+The rail drawn with ThemeRail moves to the left, so that while the tip stands at the pole position no stub of the rail peeks out below the tip. As the tip moves to the left, the stub that appears to its right grows, so that the stub's length reads as the time since the tip arrived.
+
+The rail has a fixed width, the width of the blocks at their full spacing, and this width sets the width of the grid column ColumnBlocks. The rail and the column therefore no longer depend on the blocks' current positions. The converter, which aligns to the right edge of that column, stays in place, and the flex pipe from the tip stretches to the left as the tip moves away.
+
+# Time reader
+The segment of the rail at the pole position, over which the tip travels, becomes a time reader and is presented more clearly than the rest of the rail, with brighter colors and unit ticks. The ticks mark the same absolute minutes on both rails. Because the compression slows down, equal minutes give ever shorter displacements, so the ticks crowd ever closer together toward the left and show the compression law itself.
+
+# Placement of the blocks
+A custom items panel of the ItemsControl with the class "blocks" places every block at its computed absolute position, both for the compression and for the slide on a new tip. This one mechanism replaces the render transforms that SlideBlocks sets on the block containers, so that the compression and the slide cannot conflict, and the slide starts from the compressed positions without a jump.
+
+The compression updates the block positions only a few times per second, because a layout pass on every animation frame around the clock would drain CPU and battery, especially on mobile. The slide animates the positions on every frame, which costs little for its short duration.
+
+# Known consequence
+Because the gaps level off, very long waits look almost the same.</Description><Subplans><Subplan><Number>4</Number><Name>Mark Time</Name><Description>Bright rail segment with minute ticks.</Description><Implementation><Name>Mark Time</Name><Solution># Mechanism the step builds on
+PanelBlocks computes every block's position from the shown blocks' header timestamps with the compression law in GetWidthGap and arranges the blocks with GetPosition, refreshed by its DispatcherTimer TimerCompression a few times per second. The tip's displacement, the sum over all gaps of their width at the tip's timestamp minus their width now, is computed inside GetPosition.
+
+The rail drawn with ThemeRail and the ItemsControl with the class "blocks" share one Panel cell in TemplateBlockchain. The rail has the margin 0,0,0,58 and is centred vertically; the ItemsControl's margin 0,-36,-40,0 cancels the items panel's margin 0,36,40,58, so PanelBlocks covers exactly the area of the rail.
+
+# Why a separate control
+Avalonia 12.1.6 seals Panel.Render, so PanelBlocks cannot draw the time reader itself; the first attempt failed with CS0239. A new class ReaderTime, derived from Control, whose Render can be overridden, draws the reader instead. Reto chose this control. Its cost is one more class and a link to PanelBlocks; its benefit is a reliable drawing in its own coordinates.
+
+# Placement and link
+ReaderTime sits in the Panel cell of TemplateBlockchain between the rail and the ItemsControl with the class "blocks", with the margin 0,0,0,58, so it covers exactly the area of the rail and of PanelBlocks and lies above the rail and below the blocks. The stub to the right of the tip shows it.
+
+PanelBlocks, which owns the compression law, computes the ticks. In ArrangeOverride it finds the ReaderTime among the children of its ItemsControl's parent Panel once, gives it a reference to itself, and invalidates its visual after every arrangement, so the reader follows the timer's refresh and the slide on a new tip. ReaderTime's Render asks PanelBlocks for the tick positions and the segment's end.
+
+# Tip displacement
+The displacement computation moves out of GetPosition into a method that returns the tip's displacement at a given time, so that GetPosition and the ticks share it. GetPosition calls it with the current time. The full-spacing width moves into a method shared by MeasureOverride, GetPosition and the ticks.
+
+# Ticks
+A tick for an elapsed time stands at the position the tip's right edge reaches after that time: the full-spacing width minus the tip's displacement at the tip's timestamp plus that time. Ticks mark minutes while neighbouring minute ticks stay at least 2 pixels apart, and beyond that only every ten minutes while those stay 2 pixels apart, up to two hours; minute ticks are 6 pixels tall and ten-minute ticks 10 pixels. With SECONDS_COMPRESSION at 600 seconds, the minute ticks 1 to 3 appear before the ten-minute ticks take over. Because the compression slows down, the ticks crowd ever closer together toward the left. Both blockchains use the same minutes, while the tick positions follow each rail's own compression history and shift slightly with every new tip, which Reto knows.
+
+# Segment
+The segment of the rail from the pole position's right end to the last tick is the time reader. ReaderTime fills it as a band of the rail's height of 10 pixels, centred on the rail, with the accent brush SystemControlHighlightAccentBrush at full opacity, brighter than the rail's 0.4, and draws the ticks across it in the light colour of the pipe core, #F2F4F7.
+
+# Earlier attempt
+The Stager's failed attempt is saved at C:\Users\reto\AppData\Local\Temp\claude\c7397159b0bb35d6\154896a8-0d53-4b7d-93a4-416092f5c1c3\scratchpad\PanelBlocksDrawReader.cs; everything in it except the sealed Render override compiles and can be reused: GetDisplacementTip, GetWidthFull, GetTimestamps, the tick selection and the drawing.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Draw Reader</Name><Description>ReaderTime draws segment and ticks from PanelBlocks.</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>3</Number><Name>Compress Gaps</Name><Description>Plunger compresses all gaps in a cascade.</Description><Implementation><Name>Compress Gaps</Name><Solution># Mechanism the step builds on
+PanelBlocks, the items panel of the ItemsControl with the class "blocks", measures the blocks at their full spacing SPACING_BLOCKS and arranges every child at its slot position plus its attached Offset. SlideBlocks sets every sliding container's Offset to the slot distance from GetDistanceSlot and drives it back to zero in a frame loop with AnimateFrames, while the leaving presenter slides by the same distance to the left.
+
+# Time base
+Block reads the header field "unixTimeSeconds" so far only into its Fields. It gets a property UnixTimeSeconds with that value, which PanelBlocks reads from the DataContext of its children. The header timestamp serves as the time a block arrived, so the positions are a pure function of the shown blocks' timestamps and the current time and are already correct when the application starts. A negative time span, which a miner clock running ahead can cause, counts as zero.
+
+# Compression law
+The blocks are numbered from the oldest shown block to the tip. Every block is the tip for one epoch, from its own timestamp to the timestamp of the next block, and the tip's epoch lasts until now. During an epoch the plunger's force grows linearly with the time since the epoch began, and one unit of force is reached after SECONDS_COMPRESSION, a new constant starting at 600 seconds.
+
+The gaps are the gas chambers: one gap between every two neighbouring blocks, plus a gap to the left of the oldest shown block towards the block that slid away. In a given epoch, a gap feels the plunger's force reduced by FRICTION_RAIL, a new constant starting at one unit of force, for every block between the gap and the tip. The pressure of a gap is the greatest force it has felt in any epoch since it exists, and never less than zero, which keeps a gap compressed for its whole lifetime. A gap's width follows the gas law: the full spacing divided by one plus the pressure, so that it shrinks fast at first, then ever slower, and never reaches zero.
+
+Both constants serve both blockchains, which share this one compression law. The committed item implemented the constants as SECONDS_COMPRESSION, FRICTION_RAIL and MILLISECONDS_COMPRESSION in PanelBlocks, the law in GetWidthGap and the positions in GetPosition.
+
+# Positions
+PanelBlocks computes the positions from the right. The tip's displacement is the sum over all gaps of how much each gap has shrunk since the tip's own timestamp, that is, the difference between its width at the tip's timestamp and its width now. The tip stands at the pole position, the right end of the measured width, moved left by this displacement, and every older block stands to the left of its successor by its own width plus the current width of the gap between them. As a result, the further a block stands from the tip, the smaller its shift, and the gap to the left of the oldest block lets even the oldest block move a little. Since three gaps each shrink by less than the full spacing, the displacement stays below one slot distance.
+
+ArrangeOverride places every child at its computed position plus its Offset. PanelBlocks offers a method that returns a child's computed position, which SlideBlocks uses.
+
+# Update rate
+While PanelBlocks is attached to the visual tree, a DispatcherTimer with the interval MILLISECONDS_COMPRESSION, a new constant of 250 milliseconds, invalidates its arrangement, and the timer stops when the panel is detached. Every rearrangement triggers LayoutUpdated, which calls PlacePipes, so the flex pipe follows the tip and stretches as the tip moves away from the converter.
+
+# BToken time base
+The BToken headers in the node's snapshot carry no field unixTimeSeconds: only HeaderBitcoin.GetSnapshotState in BTokenCore adds it, while HeaderBToken and the base class Header never send it. Every BToken block therefore gets UnixTimeSeconds 0 in the GUI, its epoch lasts since 1970, all gaps collapse, and the BToken tip lands far to the left of its rail. The GUI needs no change for the fix.
+
+HeaderBitcoin is a private class nested in BlockchainBitcoin, so HeaderBToken cannot read its field UnixTimeSeconds. Header in Token\Header.cs therefore gets a virtual method GetUnixTimeSeconds that returns the GetUnixTimeSeconds of its HeaderParent, the time of the block of the parent chain that anchors it, and HeaderBitcoin overrides it with its own field UnixTimeSeconds. Header.GetSnapshotState already writes heightParent when HeaderParent is set; in the same branch it writes unixTimeSeconds with GetUnixTimeSeconds. Bitcoin headers have no HeaderParent and keep writing their own timestamp in HeaderBitcoin.GetSnapshotState.
+
+Every BToken block in the chain is anchored, because RollBackUnanchored removes unanchored tips at startup. Only mined blocks awaiting their anchor have no HeaderParent; their snapshot then carries no timestamp, which does not matter, because they sit on the shelf and PanelBlocks never reads them.
+
+# Slide
+On a new tip, the older blocks keep their gaps and shift left by one slot distance minus the former tip's displacement. SlideBlocks therefore no longer uses one common offset: at ExtendTip the sliding containers still carry their old arranged bounds, so every old container's start Offset is its old arranged position minus its newly computed position. A new block that slides in keeps the slot distance as its start Offset, as before. The leaving presenter slides left by the same shift as the old blocks. The frame loop drives every container's Offset from its own start value to zero with the existing stagger, duration and easing. GetDistanceSlot remains only for the new block's start offset.
+
+# Items
+The committed item built the time base in the GUI, the compression law, the positions and the update rate. The item "Timestamp BToken" changes BTokenCore so that the BToken rail gets its timestamps. The item "Adapt Slide" adapts SlideBlocks; until then the old blocks start their slide one former tip displacement too far to the right and jump by that distance when a new tip arrives.</Solution><ImplementerItem>3</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Compress Gaps</Name><Description>Panel computes positions from block timestamps.</Description><Committed>true</Committed><Status></Status></Item><Item><Number>2</Number><Name>Timestamp BToken</Name><Description>BToken headers report their anchor's timestamp.</Description><Committed>true</Committed><Status></Status></Item><Item><Number>3</Number><Name>Adapt Slide</Name><Description>Slide starts from blocks' displayed positions.</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>2</Number><Name>Place Blocks</Name><Description>Custom panel positions blocks, replacing slide transforms.</Description><Implementation><Name>Place Blocks</Name><Solution># Mechanism the step builds on
+The ItemsControl with the class "blocks" in TemplateBlockchain lays out its block containers with a horizontal StackPanel with Spacing 36 and the margin 0,36,40,58. On a new tip, ExtendTip starts SlideBlocks, which reads the slot distance from the container width plus the StackPanel's Spacing, sets a new TranslateTransform with that distance on every sliding container, retracts the tip plugs with AnimateRetraction, animates the transforms back to zero with a stagger, and finally sets the transforms to null. The block that leaves is a separate ContentPresenter that PresentBlockLeaving adds to the parent Panel; it is no block container and keeps its own TranslateTransform.
+
+# PanelBlocks
+A new panel class PanelBlocks in the Views folder, next to PanelHeap, replaces the StackPanel as the items panel of the ItemsControl with the class "blocks", keeping the margin 0,36,40,58. It owns the spacing 36 as a constant and defines an attached double property Offset on the block containers, registered so that a change rearranges the panel.
+
+MeasureOverride measures every child with infinite size and returns the width of all blocks at their full spacing and the height of the tallest block. This desired size does not depend on the offsets, so the grid column ColumnBlocks and with it the rail keep their fixed width while blocks move, which realizes the rail's fixed width of the master plan.
+
+ArrangeOverride places every child at its slot position, the sum of the widths of the children before it plus the spacing per child before it, shifted by the child's Offset.
+
+PanelBlocks offers a method that returns the slot distance, the block width plus the spacing, which SlideBlocks uses instead of the cast to StackPanel.
+
+# Slide
+SlideBlocks keeps its sequence: freezing the tip contacts of the flex pipes, retracting the plugs, sliding, removing the leaving presenter, releasing the tip contacts and extending the plugs again. Instead of render transforms it sets the Offset of every sliding container to the slot distance before the retraction and then drives the offsets back to zero in a frame loop like AnimateRetraction, with the same stagger SECONDS_STAGGER_SLIDE, the duration SECONDS_SLIDE and the easing CubicEaseInOut, and ends with every offset at zero. The leaving presenter and the opacity fade of a new block that slides in keep their Avalonia animations.
+
+The frame loop sets local values on purpose. An Avalonia animation with FillMode.Forward, which the helper Animate uses, holds its final value at animation priority above local values, so the next slide could not set its start offset on the same container. The current code avoids this only because it creates a new TranslateTransform for every slide.
+
+# Effects
+Every frame of the slide now runs a layout pass of the panel, and LayoutUpdated then calls PlacePipes, as the master plan accepts for the short slide. The flights, PresentBlockLeaving and FindTip read positions with TranslatePoint, which already returns the arranged positions, so they need no change. Without compression all offsets rest at zero, so the blocks look as before.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Add PanelBlocks</Name><Description>Panel arranges blocks, slide drives its offsets.</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>1</Number><Name>Shift Rail</Name><Description>Move rail left, no stub below tip.</Description><Implementation><Name>Shift Rail</Name><Solution># Cause of the stub
+In TemplateBlockchain the rail drawn with ThemeRail spans the whole width of the grid column with the SharedSizeGroup ColumnBlocks, and its right border closes it there. The column's width comes from the ItemsControl with the class "blocks": its items panel, the horizontal StackPanel, carries a right margin of 40 as room for the blocks' shadows, but the ItemsControl cancels only 28 of it with its right margin of -28. The column therefore ends 12 pixels to the right of the tip, and these 12 pixels are the stub of the rail that peeks out to the right of the tip.
+
+# Change
+The ItemsControl with the class "blocks" gets the right margin -40, which cancels the shadow room completely, as the project's rendering rule for ItemsControls demands. The column then ends at the tip's right edge, and the rail ends exactly under the tip, so that no stub peeks out while the blocks stand at their full spacing.
+
+# Fixed width of the rail
+The master plan gives the rail a fixed width, the width of the blocks at their full spacing. In this step the blocks always stand at their full spacing, because no compression exists yet, so the column width that the blocks set after the change already equals that fixed width. The width only diverges from the blocks' current width once the compression moves the blocks, so keeping the rail at the full-spacing width belongs to the step that introduces the custom items panel. The number of shown blocks comes from the node's snapshot field "headers", so the fixed width is derived from that number and is no constant.
+
+# Effects on the layout
+The column ColumnBlocks is shared by both blockchains and by the Mining grid, so it narrows by 12 pixels everywhere. The star columns around it take the 12 pixels: the blocks move about 9 pixels to the right, and the elements right-aligned in the column, such as the converter and the tank pool, move about 3 pixels to the left. The pipes and the flights follow by themselves, because they are placed from the live layout.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Align Rail</Name><Description>Rail ends at tip edge, no stub.</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan></Subplans></Plan>

@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Control Anchor Fees by a Mining Budget</Name><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Description># Goal
+The miner's operator enters a single mining budget: the satoshis the Miner may spend on anchor fees per 10 minutes. The budget replaces the two inputs countAnchorsPer10Minutes and feeAnchor of startMining, from the miner panel of BTokenGUI through the RPC down to the Miner of BlockchainBToken. A feedback controller in the Miner spends the budget so that its anchors get into the Bitcoin chain at the lowest fee and the savings buy additional anchors.
+
+startMining rejects a budget below 274 satoshis, the replacement surcharge of an anchor TX with one anchor. Such a budget pays less than 1 satoshi per byte, which hardly any Bitcoin block includes.
+
+# Fee feedback controller
+An anchor counts only in the Bitcoin block that follows the Bitcoin tip on which the Miner created it. The controller therefore works per Bitcoin block, which is the 10-minute slot of the budget: on each new Bitcoin tip the Miner runs one mining round, creates its anchor TX and learns whether its previous anchor got into the Bitcoin chain. Starting every round right at the Bitcoin tip gives each anchor the whole interval to reach the Bitcoin miners; that all miners anchor at the same moment costs nothing.
+
+The Miner starts by putting the whole budget as fee into its anchor TX. From then on a pure I controller moves the fee by one step per round. After a hit, the fee drops by FEE_PER_BYTE_DECREASE_ANCHOR satoshis per byte. After a miss, it rises by FEE_PER_BYTE_RAISE_ANCHOR satoshis per byte, but not beyond the budget. Both are configurable constants of Miner that allow fractions, for later optimization. The raise must be at least 1 satoshi per byte, which the replacement surcharge demands anyway, so only a larger raise makes the controller react faster when fees climb. The ratio of the decrease to the raise sets the long-run miss rate: a raise of 1 and a decrease of 0.1 let about one anchor in eleven miss.
+
+An earlier design snapped back to the whole budget plus all savings after every miss. It was dropped, because after each miss the fee had to taper back down from the budget and so overpaid by about half the gap between the needed fee and the budget.
+
+# Replacement of missed anchors
+TryCreateTXAnchor of BlockchainBitcoin replaces a missed anchor TX by one that spends the same output of the Bitcoin wallet, so that the missed anchor TX can never confirm and pay its fee for nothing. The controller keeps this replacement and sets its fee. Bitcoin nodes relay a replacement only if it pays at least the replacement surcharge more than the missed anchor TX: FEE_PER_BYTE_INCREMENTAL_RELAY, 1 satoshi per byte of the replacement.
+
+A run of misses therefore never exceeds the budget on average. Each missed slot pays nothing, and the one anchor TX that finally confirms pays for all slots of the run, which stays within their budgets as long as the budget is at least the replacement surcharge. A single anchor TX may pay more than one 10-minute budget.
+
+# Withheld BToken blocks
+When a foreign anchor wins and its BToken block has not arrived, the mining round waits MILLISECONDS_WINDOW_BLANK, 5 seconds, so that honest peers' blocks never cost a replacement. If the block is still missing, the Miner mines on the last BToken block it has.
+
+A Miner that anchors only once per round makes withholding pay off at any anchor share, as a fresh agent calculated: the attacker publishes its block right after the 5 seconds, so all honest anchors of the round build on its parent, and an honest winner only ties the attacker's block, which wins the tie because it was received first.
+
+The Miner therefore re-anchors when a withheld BToken block arrives after the 5 seconds within the same round: it replaces its anchor TX of the round by one that builds on the arrived block. This costs the replacement surcharge, but only sporadically. The attacker then gains only when the next Bitcoin block comes before the honest replacements reach the Bitcoin miners, a chance of about the replacement's delay divided by 10 minutes. Releasing later does not help the attacker, because a Bitcoin block before its release lets an honest winner's block arrive first and take the tie, so the attacker loses its own block.
+
+On the project's rating table the fresh agent rated withholding without re-anchoring as risk High, and with re-anchoring as risk Medium, with Low severity for funds and availability in both cases. The attacker's remaining gain is about 1 percent of its revenue. Above that only selfish mining remains, which pays off from about a quarter to a third of the anchor slots, as in Bitcoin.
+
+The 5 seconds of MILLISECONDS_WINDOW_BLANK are an unmeasured guess. The wait should just cover how long an honest BToken block usually takes to arrive: each further second raises the chance that the round's anchors miss the Bitcoin block by about 1 in 600, and each honest block that arrives after the wait costs a re-anchor's surcharge.
+
+# Savings and additional anchors
+The savings are only what lowered fees left unspent of the budget, never the balance of the Bitcoin wallet. As soon as the savings reach the fee that an additional anchor costs, the Miner takes them all at once and adds the anchor, which raises its chance to win the draw of anchors. The savings therefore never exceed the fee of one additional anchor.
+
+Since the additional anchor goes into the same anchor TX, its fee covers only the additional anchor's 82 bytes at the anchor TX's fee per byte, not the full fee of an anchor TX. In the long run the Miner spends its budget on as many anchors as the lowest fee that still gets into the next Bitcoin block allows. The controller sets CountAnchorsRound of Miner anew in each round: usually one, and more in a round where the savings buy additional anchors.
+
+# Several anchors in one anchor TX
+The Miner puts additional anchors as further anchor outputs into the same anchor TX, which Bitcoin Core 30 relays because it accepts several OP_RETURN outputs per TX. An additional anchor thus costs 82 bytes, the length of its anchor output, instead of the 274 bytes of a separate anchor TX, and spends no further output of the Bitcoin wallet.
+
+Older Bitcoin Core versions and Bitcoin Knots treat a TX with more than one OP_RETURN output as non-standard and do not relay it. NetworkBitcoin therefore connects only to Bitcoin peers whose user agent in the version message reports Bitcoin Core 30 or later, such as "/Satoshi:30.0.0/", and drops all others. This secures the relay of the anchor TX; whether it gets mined still depends on the miners' own policy, and pools running Knots, such as Ocean, filter it out.</Description><Subplans><Subplan><Number>5</Number><Name>Control Fees</Name><Description>Adapt fees, buy extra anchors from savings</Description><Implementation><Name>Control Fees</Name><Solution># Scope
+This step adds the fee feedback controller to Miner. Per mining round it decides the fee of the anchor TX and how many anchors the TX carries, CountAnchorsRound, from the budget, the outcome of the previous round and the savings. The earlier steps already provide the round per Bitcoin tip, the re-anchor, the replacement of a missed anchor TX and anchor TXs with several anchors.
+
+# Outcome of the previous round
+Blockchain gets an abstract method HasAnchorMissed. BlockchainBitcoin returns whether LoadAnchorsUnconfirmed holds an anchor TX whose LockTime is below the Bitcoin tip height, BlockchainBToken whether LoadAnchorsMissed is not empty. A new round, which MineBlock recognizes by the Bitcoin tip height differing from HeightTipParentRound, asks it: a missed anchor means the previous anchored round missed, otherwise its anchor got in. A re-anchor within the round is no new round and leaves the controller untouched. The Miner cannot track the outcome itself, because only BlockchainBitcoin sees through its owned TXs whether the anchor TX got into a Bitcoin block; the Miner only learns which anchor won the draw.
+
+# Controller state
+Miner gets the fields FeeAnchor, the fee per anchor TX with one anchor that the controller currently aims at, and Savings. StartMining sets FeeAnchor to the budget and Savings to zero, also when it changes the budget of a running Miner.
+
+At the start of a new round after an anchored round, a pure I controller moves FeeAnchor by one step, with no snap back. Two configurable constants of Miner, doubles in satoshis per byte that allow fractions, set the steps for later optimization; they replace FEE_PER_BYTE_DECREASE_ANCHOR:
+- After a miss, FeeAnchor rises by FEE_PER_BYTE_RAISE_ANCHOR times LENGTH_ANCHOR, but not beyond the budget. The raise must be at least FEE_PER_BYTE_INCREMENTAL_RELAY, 1 satoshi per byte, because Bitcoin nodes relay a replacement only if it pays this surcharge more; TryCreateTXAnchor of BlockchainBitcoin enforces that minimum anyway through the maximum in EnumerateAnchorsReplaceable, so a raise of exactly 1 adds nothing beyond RBF, and only a larger raise makes the controller react faster when fees climb. That maximum also lets a replacement after a run of misses pay beyond the budget, as the plan allows. Savings stay untouched.
+- After a hit, the part of the budget that FeeAnchor left unspent goes to Savings, and FeeAnchor drops by FEE_PER_BYTE_DECREASE_ANCHOR times LENGTH_ANCHOR, but at least by one satoshi and never below FEE_SURCHARGE_REPLACEMENT_ANCHOR.
+
+The ratio of the decrease per hit to the raise per miss sets the long-run miss rate: the fee settles where decrease times hits equals raise times misses, so a raise of 1 and a decrease of 0.1 let about one anchor in eleven miss. The snap back to the full budget plus savings is dropped, because after every miss the fee had to taper back down from the budget and so overpaid by about half the gap between the needed fee and the budget.
+
+# Additional anchors
+The fee of an additional anchor is FeeAnchor times LENGTH_OUTPUT_ANCHOR divided by LENGTH_ANCHOR, the 82 bytes at the fee per byte of the anchor TX; BlockchainBitcoin exposes the two lengths as internal constants. When Savings reach this fee after a hit, CountAnchorsRound becomes two, the round's fee is FeeAnchor plus all savings, and Savings drop to zero. Otherwise CountAnchorsRound is one and the round's fee is FeeAnchor.
+
+The controller commits its new state only when TryCreateTXAnchor succeeds, so a skipped round leaves it unchanged. MineBlock passes the round's fee to TryCreateTXAnchor instead of Budget.
+
+# Snapshot and BTokenGUI
+The miner's snapshot adds feeAnchor and savings, and StatusMining of BTokenGUI shows them next to the budget, for example "Mining with a budget of 2000 satoshis per 10 minutes, anchor fee 1620, savings 380".</Solution><ImplementerItem>4</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Fee Controller</Name><Description>Adapt fee and anchor count per round</Description><Committed>true</Committed><Status></Status></Item><Item><Number>2</Number><Name>Controller Status</Name><Description>Show anchor fee and savings in GUI</Description><Committed>true</Committed><Status></Status></Item><Item><Number>3</Number><Name>Fee Decrease</Name><Description>Lower anchor fee in satoshis per byte</Description><Committed>true</Committed><Status></Status></Item><Item><Number>4</Number><Name>I Controller</Name><Description>Replace snap back by raise per miss</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>4</Number><Name>Select Peers</Name><Description>Connect only to Bitcoin Core 30 peers</Description><Implementation><Name>Select Peers</Name><Solution># Scope
+NetworkBitcoin connects only to Bitcoin peers that run Bitcoin Core 30 or later, because older Bitcoin Core versions and Bitcoin Knots do not relay an anchor TX with several OP_RETURN outputs.
+
+# Check in the version message
+VersionMessage of Network handles the version message for both networks; its Run checks the network services and answers with verack. For Bitcoin a subclass VersionMessageBitcoin in Bitcoin\Network\Messages, following VerAckMessageBitcoin, overrides Run: it reads the user agent from the payload with VarString.GetString at offset 80, after version, services, timestamp, the two network addresses of 26 bytes each and the nonce, and throws a ProtocolException unless the user agent names Bitcoin Core 30 or later. Only then it calls base.Run. The ProtocolException makes the peer disconnect as for any other protocol violation.
+
+A user agent qualifies when it consists of exactly one component of the form "/Satoshi:&lt;major&gt;.&lt;minor&gt;.&lt;patch&gt;/", optionally with a comment in parentheses before the closing slash, and major is at least 30. Bitcoin Knots reports a second component, such as "/Satoshi:29.1.0/Knots:20250903/", so the single-component rule excludes it. A regular expression does the match.
+
+VersionMessage becomes protected instead of private, like VerAckMessage, so that the subclass can derive from it. PeerBitcoin replaces the entry for VersionMessage.Command in MessagesByCommand by a VersionMessageBitcoin, through the indexer, since Peer already adds VersionMessage.
+
+# Limits
+The user agent is self-reported, so the check secures relay only against honest older peers. Whether the anchor TX gets mined still depends on the miners' policy.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Peer Filter</Name><Description>Reject Bitcoin peers older than Core 30</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>3</Number><Name>Bundle Anchors</Name><Description>Put several anchors into one anchor TX</Description><Implementation><Name>Bundle Anchors</Name><Solution># Scope
+This step lets one anchor TX carry several anchors and lets a mining round mine one BToken block per anchor. How many anchors a round carries is decided by the fee feedback controller and its savings in the next step; until then the Miner asks for one anchor per round, so behaviour stays as it is.
+
+# Anchor TX with several anchors
+TryCreateTXAnchor of Blockchain, BlockchainBitcoin and BlockchainBToken takes a list of anchors instead of one tokenAnchor, serializes each and adds each as an output. TXBitcoin needs no change: SerializeTXOutputs writes any number of outputs, SignTX depends only on the inputs, and EnumerateAnchorsEligible and DrawAnchorsWinner of ParserToken already take every anchor output of a TX, so each anchor competes in the draw on its own. Bitcoin Core 30 relays TXs with several OP_RETURN outputs.
+
+BlockchainBitcoin gets a constant for the length of an anchor output, LENGTH_OUTPUT_OVERHEAD plus TXOutputTokenAnchor.LENGTH_SCRIPT_ANCHOR_TOKEN, 82 bytes, and a method for the length of an anchor TX with a given count of anchors: LENGTH_ANCHOR plus 82 bytes per further anchor.
+
+Two places in TryCreateTXAnchor of BlockchainBitcoin assume the length of a one-anchor TX and use that method instead. The replacement surcharge in EnumerateAnchorsReplaceable becomes FEE_PER_BYTE_INCREMENTAL_RELAY times the length of the replacement, since Bitcoin nodes demand the incremental relay fee for the replacement's own size. The threshold for the change output, feeAnchor times LENGTH_P2PKH_INPUT divided by LENGTH_ANCHOR, divides by the length of the TX actually built. FEE_SURCHARGE_REPLACEMENT_ANCHOR stays as the surcharge of a one-anchor TX, which startMining uses as minimum budget.
+
+TryCreateTXAnchor of BlockchainBToken, used when BToken is the parent of a child token, adds every anchor of the list to its TXBToken; its fee stays feeAnchor.
+
+# Mining round with several BToken blocks
+MineBlock of Miner builds the block content once: TXs, coinbase TX and HashAccounts through Accounts.ComputeHash, which does not depend on the nonce. It then creates one block per anchor, each with its own header Nonce from NonceBlockNext and so its own hash, and one anchor per block. It passes all anchors to TryCreateTXAnchor and stores every block through StoreBlockAwaitingAnchor. HashTipRound and HeightTipParentRound stay per round, so a re-anchor re-mines all blocks of the round and replaces the whole anchor TX.
+
+The count of anchors per round is a field of Miner set to one; the next step lets the controller raise it from the savings. StateRoundLast names how many blocks await their anchors.
+
+# BTokenCore-Testbench
+BTokenCore-Testbench lies outside the code base. Its ParentFake overrides TryCreateTXAnchor and stops compiling with the new signature.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Bundle Anchors</Name><Description>Anchor TX and round carry several anchors</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>2</Number><Name>Re-anchor Late</Name><Description>Re-anchor when withheld BToken block arrives late</Description><Implementation><Name>Re-anchor Late</Name><Solution># Scope
+This step makes the Miner re-anchor within a mining round when its BToken tip moves after the round anchored, which happens when a withheld BToken block arrives after MILLISECONDS_WINDOW_BLANK. Fees stay as in the step "Enter Budget": the round's anchor TX pays the budget, and a replacement pays at least the replacement surcharge more.
+
+# Replacing the anchor TX of the current round
+EnumerateAnchorsReplaceable of BlockchainBitcoin today only offers anchors with a LockTime below the Bitcoin tip height, the missed ones. The Miner keeps at most one unconfirmed anchor TX at a time, so it drops this filter and offers every unconfirmed anchor TX: in a new round that is the missed anchor TX, and in a re-anchor it is the anchor TX of the current round, whose LockTime equals the Bitcoin tip height. Its variable names say replaced instead of missed. TryCreateTXAnchor then replaces the current round's anchor TX by spending the same output, so that only one of the two can confirm, and FEE_SURCHARGE_REPLACEMENT_ANCHOR keeps the replacement relayable.
+
+# Trigger
+Miner remembers the round it anchored: in MineBlock, after TryCreateTXAnchor succeeded, it stores lockTimeAnchor, the Bitcoin tip height of the round, and the HashPrevious of the mined block, the BToken tip it built on.
+
+HandleTipUpdated of BlockchainBToken, which runs at the end of every UpdateTipBlockchain, calls a new Miner method, for example ScheduleReanchor. It fires TimerMining at once when the Miner is mining, the Bitcoin tip height still equals the stored round height, so the round's anchor can still count, and the BToken tip, ChainRoot.HeaderTipBlockchain, differs from the stored BToken tip. TimerMining then runs MineBlock under the blockchain lock as in a regular round, which builds on the new BToken tip and replaces the round's anchor TX.
+
+The trigger goes through TimerMining instead of calling MineBlock directly, because HandleTipUpdated runs inside UpdateTipBlockchain, and MineBlock there would nest into the replay of the accounts.
+
+When the Bitcoin tip moves, the stored round height no longer matches, so ScheduleReanchor does nothing and ScheduleMining starts the new round as before. A withheld block that arrives within the 5 seconds needs no re-anchor, because the round has not anchored yet and mines on it when TimerMining fires.
+
+# Limits
+TryCreateTXAnchor of BlockchainBToken, used when BToken is the parent of a child token, is not changed; a re-anchor of a child token on BToken is out of scope, since no child token exists yet.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Re-anchor Late</Name><Description>Re-anchor when BToken tip moves mid-round</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>1</Number><Name>Enter Budget</Name><Description>Replace startMining inputs by mining budget</Description><Implementation><Name>Enter Budget</Name><Solution># Scope
+This step replaces the two startMining inputs countAnchorsPer10Minutes and feeAnchor by one mining budget in satoshis per 10 minutes, from the miner panel of BTokenGUI through RPCServer, Node and BlockchainBToken down to Miner. The fee feedback controller, the savings and several anchors per anchor TX belong to later steps. In this step the Miner simply puts the whole budget as fee into each anchor TX, which is the controller's starting state.
+
+# Mining round per Bitcoin tip
+Without countAnchorsPer10Minutes, Miner has no timer interval left. An anchor counts only in the Bitcoin block after the Bitcoin tip it was created on, so the Miner runs one mining round, MineBlock, per new Bitcoin tip instead of on its timer.
+
+HandleBlockParentInserted of BlockchainBToken already calls ScheduleReplacementAnchorsMissed of Miner when the Bitcoin block is the Bitcoin tip. This call becomes the trigger of the mining round: Miner keeps a single timer TimerMining that runs MineBlock through RunTimer, and the call sets it to fire after MILLISECONDS_WINDOW_BLANK when a foreign anchor won and its BToken block is still missing, otherwise at once. StartMining creates TimerMining and fires it at once, StopMining disposes it. The method gets a name for its new role, such as ScheduleMining.
+
+Removed: TimerReplacementAnchorsMissed, ReplaceAnchorsMissed, Tick, TimeWindowBlankEnd, MILLISECONDS_PER_10_MINUTES, CountAnchorsPer10Minutes, and CountAnchorsReplaceable in Blockchain, BlockchainBitcoin and BlockchainBToken, which only ReplaceAnchorsMissed used. A missed anchor still gets replaced, because TryCreateTXAnchor of BlockchainBitcoin replaces the first replaceable anchor before it spends a fresh output. With one round per Bitcoin tip there is at most one missed anchor at a time. LoadAnchorsMissed of BlockchainBToken stays, since its TryCreateTXAnchor uses it.
+
+# Budget
+feeAnchor becomes the budget: field Budget in Miner, parameter budget in StartMining of Miner, BlockchainBToken and Node, and the RPC parameter and snapshot key budget, which replace countAnchorsPer10Minutes and feeAnchor. MineBlock passes Budget to TryCreateTXAnchor as fee, and its skip message names the budget.
+
+StartMining rejects a budget below 274 satoshis with a ProtocolException. 274 is FEE_PER_BYTE_INCREMENTAL_RELAY times LENGTH_ANCHOR in BlockchainBitcoin; BlockchainBitcoin exposes this product as an internal constant that Miner checks against.
+
+# BTokenGUI
+Miner of BTokenGUI replaces CountAnchorsPer10Minutes and FeeAnchor by one property for the budget, sends it as budget with startMining and shows it in StatusMining, for example "Mining with a budget of 2000 satoshis per 10 minutes". ChainView replaces the two input rows of the miner panel by one row "Budget in satoshis per 10 minutes".
+
+# BTokenCore-Testbench
+BTokenCore-Testbench lies outside the code base but calls StartMining with two arguments, ReplaceAnchorsMissed and CountAnchorsReplaceable, mostly in TestMiner, Test_Testbench.Ledger, TestAccountSynchronizer, TestNetwork and TestRPCServer. These tests stop compiling and need adapting to the mining round per Bitcoin tip.</Solution><ImplementerItem>2</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Tip Rounds</Name><Description>Mine once per Bitcoin tip</Description><Committed>true</Committed><Status></Status></Item><Item><Number>2</Number><Name>Mining Budget</Name><Description>Turn anchor fee into checked budget</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan></Subplans></Plan>

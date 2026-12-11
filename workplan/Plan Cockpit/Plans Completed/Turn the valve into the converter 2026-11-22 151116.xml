@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Turn the valve into the converter</Name><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Description># Goal
+The valve between the Bitcoin wallet and the BToken wallet in the mining panel of ChainView becomes the converter: one symbol that shows and controls how the miner converts Bitcoin funds into BToken.
+
+# Converter symbol
+The double-triangle valve and the small arrow below it are replaced by one larger triangle that points from the Bitcoin wallet down to the BToken wallet.
+
+The triangle fills like the wallet symbols, showing how the Budget is set: full means the Budget uses up all funds of the Bitcoin wallet within a day, empty means the Budget is zero and the converter is switched off.
+
+While the miner runs, the triangle glows pulsating, as the Cockpit buttons do.
+
+# Converter form
+Clicking the triangle opens a simple form with the Budget field and the Start/Stop toggle of the miner. The Budget field and the Start/Stop toggle leave the mining panel.</Description><Subplans><Subplan><Number>2</Number><Name>Add converter form</Name><Description>Move Budget and Start/Stop into triangle form</Description><Implementation><Name>Add converter form</Name><Solution># Existing form mechanism
+The withdrawal form is the pattern to follow. WithdrawalView is an overlay UserControl placed in MainWindow and MainViewMobile; its Grid binds to Mining and is visible while WalletWithdrawal is not null, with a dark backdrop Border and a centered Border of class Panel holding the form. A wallet symbol in TemplateWallet of ChainView is a Button with Padding 0, transparent Background and BorderThickness 0, whose OpenPanelCommand calls OpenFormWithdrawal of Mining, which clears the errors, prefills LevelWithdrawalAuto from LevelWithdrawalAutoNode and opens the form. CancelWithdrawal closes it.
+
+# Converter form
+Mining gets an ObservableProperty IsFormConverterOpen, a RelayCommand OpenFormConverter that calls ClearErrors and sets IsFormConverterOpen to true, and a RelayCommand CloseFormConverter that sets it to false.
+
+A new overlay ConverterView, built like WithdrawalView and placed next to WithdrawalView in MainWindow and MainViewMobile, is visible while IsFormConverterOpen is true. It holds the title "Converter", the Budget field as a NumericUpDown with the label "Budget in satoshis per 10 minutes" to its right, in a Grid with the columns * and Auto as the project's CLAUDE.md demands, the Start/Stop button with ToggleMiningCommand and the IsMining-dependent texts, and a Close button with CloseFormConverterCommand. Budget errors reach the field through INotifyDataErrorInfo of Mining as before.
+
+In the mining panel of ChainView, the triangle Panel is wrapped in a Button styled like the wallet symbols, whose Command is OpenFormConverterCommand. The Grid with the Budget field in row 1 and the Start/Stop button in row 2 are removed; StateMiner stays in the mining panel, in column 1 spanning rows 1 and 2 and centered vertically beside the triangle, because it reports the miner's state, not an input.
+
+# Budget prefill
+Update stores the budget of the miner's snapshot in a field BudgetNode of type long, as it stores LevelWithdrawalAutoNode. OpenFormConverter then sets Budget to BudgetNode when BudgetNode is above zero, so the form shows the Budget the node mines with, as OpenFormWithdrawal prefills LevelWithdrawalAuto. The scaleBitcoin computation in Update uses BudgetNode instead of reading the snapshot a second time.</Solution><ImplementerItem>2</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Converter form</Name><Description>Open Budget and Start/Stop form from triangle</Description><Committed>true</Committed><Status></Status></Item><Item><Number>2</Number><Name>Budget prefill</Name><Description>Form shows the node's Budget when opened</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>1</Number><Name>Draw converter</Name><Description>Replace valve with fillable, glowing converter triangle</Description><Implementation><Name>Draw converter</Name><Solution># Current layout
+The mining panel of ChainView is a Grid with the columns 56 and * and four rows: row 0 holds the Bitcoin wallet symbol, row 1 the valve, a Path of two triangles, next to the Budget field, row 2 a small arrow Path next to the Start/Stop button and StateMiner, and row 3 the BToken wallet symbol. A Border spanning all four rows of column 0 draws the vertical line between the wallets. The Budget field and the Start/Stop button stay in place in this step; they move into the converter form in the next step.
+
+# Converter triangle
+The valve Path in row 1 and the arrow Path in row 2 are removed. One larger triangle pointing down, about 32 wide and 28 high, takes their place in column 0, spanning rows 1 and 2 and centered vertically, so it sits on the vertical line between the wallets.
+
+The triangle is drawn like the wallet symbols in TemplateWallet: an outline in SystemControlHighlightAccentBrush with the background SystemControlBackgroundAltHighBrush, and inside it a fill in SystemControlHighlightAccentBrush scaled by a ScaleTransform with RenderTransformOrigin 0.5,1, so it rises from the tip. The fill is clipped to the triangle by giving its container the triangle's geometry as Clip. The fill's ScaleY is the height fraction, not the area fraction of the triangle, which is enough for a level indicator.
+
+# Converter filling
+Mining gets an ObservableProperty FillingConverter of type double, set in Update from the budget of the miner's snapshot, the Budget the node mines with, not the Budget field the user edits. Update already computes scaleBitcoin as COUNT_PERIODS_BUDGET_DAY times that budget, the spending of a day. FillingConverter is 0 when that budget is 0, 1 when the funds of the Bitcoin wallet are 0 and the budget is above 0, and otherwise Math.Min(1, (double)scaleBitcoin / fundsBitcoin), so it is full when the budget uses up all Bitcoin funds within a day.
+
+The node's Miner sets Budget only in StartMining, which rejects a budget of zero, and does not reset it in stopMining. So the triangle shows empty only before the first start, and after a stop it keeps the last budget's filling; only the glow tells whether the miner runs.
+
+# Running glow
+While IsMining of Mining is true, the triangle glows pulsating, like the Cockpit buttons: a DropShadowEffect in the accent colour on the triangle whose BlurRadius and Opacity an Avalonia Animation with IterationCount Infinite and PlaybackDirection Alternate varies over about one second. A style on a class of the triangle, enabled by binding Classes.running to IsMining, runs the animation only while the miner runs.</Solution><ImplementerItem>2</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Converter triangle</Name><Description>Replace valve and arrow with filled triangle</Description><Committed>true</Committed><Status></Status></Item><Item><Number>2</Number><Name>Running glow</Name><Description>Pulsate triangle glow while the miner runs</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan></Subplans></Plan>

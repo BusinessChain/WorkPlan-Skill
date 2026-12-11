@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Make the Bitcoin tank the AnchorerBitcoin</Name><Description># Goal
+In BTokenGUI, the Bitcoin tank becomes the picture of the core's AnchorerBitcoin, so that everything AnchorerBitcoin does, such as building and replacing anchor TXs, sending them and rolling its funds back on a Bitcoin reorg, counts as happening in that tank. Raising and lowering the anchor fee and the user's budget belong to the core's Miner, not to AnchorerBitcoin.
+
+# Classes
+The class Mining.Wallet splits into AnchorerBitcoin for the Bitcoin tank and TankBToken for the BToken tank, both derived from a base class Tank, whose concern is that both tanks accept incoming funds from their host blockchain. Reto accepts this base class for now. Code or a view that uses a member only one tank has reaches it through that tank's own class, not through the base class. Both tanks keep opening the withdrawal form, whose Bitcoin-only parts bind to AnchorerBitcoin.
+
+# Anchor TXs and sent TXs
+The unconfirmed anchor TXs, the code that places them and their outputs, and the code that shows the TXs our node sent belong to AnchorerBitcoin, which reaches the flights through Mining.Flights.
+
+# Vocabulary
+Following the shared vocabulary of BTokenGUI and BTokenCore, the Bitcoin tank's picture word becomes anchorer, and every GUI name for the Bitcoin tank changes accordingly. Since both are drawn as tanks, the base class keeps the picture word tank.
+
+The title of the Bitcoin tank's withdrawal form changes from "Bitcoin Wallet" to "Bitcoin Anchorer", because the form shows anchor TXs and anchored outputs besides the funds, which makes "wallet" too simplistic.</Description><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Steps><Step><Number>5</Number><Name>Rename title</Name><Description>Rename the Bitcoin tank's form title to Bitcoin Anchorer.</Description><Committed>true</Committed><Implementation><Name>Rename title</Name><Repository></Repository><Solution># Item Anchorer title
+The title "Bitcoin Wallet" occurs only in the Mining constructor in Models\Mining\Mining.cs, which passes it to the AnchorerBitcoin constructor as the withdrawal form's title. It becomes "Bitcoin Anchorer". The BToken tank's title "BToken Wallet" stays.</Solution><Items><Item><Number>1</Number><Name>Anchorer title</Name><Description>Change the Bitcoin tank's form title to Bitcoin Anchorer.</Description><Status>finished</Status></Item></Items></Implementation></Step><Step><Number>4</Number><Name>Rename anchorer</Name><Description>Rename the Bitcoin tank's remaining GUI names to the anchorer.</Description><Committed>true</Committed><Implementation><Name>Rename anchorer</Name><Repository></Repository><Solution># Names that stay
+Names for both tanks keep the picture word tank, such as the class Tank, Blockchain.Tank, Mining.TankWithdrawal and the local variable tank in MiningView.axaml.cs. Names for the BToken tank alone, such as ThemeTankBToken and GeometryTankInterior, belong to TankBToken and stay too.
+
+# Item Anchorer names
+In MiningView.axaml, the resources used only by the Bitcoin tank take the picture word anchorer: GeometryTank becomes GeometryAnchorerBitcoin, GeometryTankInteriorBitcoin becomes GeometryAnchorerBitcoinInterior, and ThemeTank becomes ThemeAnchorerBitcoin, each together with every reference to it. In MiningView.axaml.cs, the local variable pointTank, which holds the center of the Bitcoin tank's heap of anchors, becomes pointAnchorer.</Solution><Items><Item><Number>1</Number><Name>Anchorer names</Name><Description>Rename Bitcoin tank's theme, geometries and variable to anchorer.</Description><Status>finished</Status></Item></Items></Implementation></Step><Step><Number>3</Number><Name>Move sending</Name><Description>Move showing the TXs our node sent into the anchorer.</Description><Committed>true</Committed><Implementation><Name>Move sending</Name><Repository></Repository><Solution># Flights
+The list of flights that Blockchain holds in its private field Flights is the same collection as Mining.Flights, which MainViewModel passes to both Blockchain constructors. Tank already holds its Mining in the private field Mining, so AnchorerBitcoin reaches the flights through Mining.Flights, and Blockchain.Flights stays private. Tank's field Mining becomes protected for that.
+
+# Item Sent TXs
+ShowTXsSent moves from Blockchain into AnchorerBitcoin in Models\Mining\Tank.cs as an internal method without parameters. In it, the anchorer's own AnchorTXsUnconfirmed replaces the parameter, the anchorer itself, this, is the origin a copy is compared with, Chain.Network replaces Network, Chain.IsPlaced replaces IsPlaced, Mining.Flights replaces Flights, and every new Good gets Chain = Chain. Blockchain.Update calls anchorerBitcoin.ShowTXsSent() where it called ShowTXsSent(anchorerBitcoin).</Solution><Items><Item><Number>1</Number><Name>Sent TXs</Name><Description>Move ShowTXsSent from Blockchain into AnchorerBitcoin, using Mining.Flights.</Description><Status>finished</Status></Item></Items></Implementation></Step><Step><Number>2</Number><Name>Move anchors</Name><Description>Move unconfirmed anchor TXs and their placement into the anchorer.</Description><Committed>true</Committed><Implementation><Name>Move anchors</Name><Repository></Repository><Solution># Context
+Blockchain.Update captures, before PlaceBlocks removes blocks, the current place of every anchor, AnchorTXsUnconfirmed or a block's Anchors, in the dictionary placesAnchor, and only the Bitcoin chain's snapshot holds the element "anchorer". This capture must stay before PlaceBlocks, so that an anchor in a block removed by a reorg keeps its object and moves from its place.
+
+# AnchorerBitcoin
+AnchorerBitcoin in Models\Mining\Tank.cs takes the collection AnchorTXsUnconfirmed from Blockchain and the methods PlaceAnchors and PlaceOutputsAnchored, which reach the chain's members through Chain, such as Chain.Blocks and Chain.SendCopy. Blockchain.Move becomes internal for that. PlaceOutputsAnchored writes FundsUnconfirmed, ValueAnchored, FeesAnchors and OutputsAnchored directly, so the cast of Tank to AnchorerBitcoin disappears from it.
+
+AnchorerBitcoin also takes the capture of the anchors' places as a method FindPlacesAnchor, which returns placesAnchor from its own AnchorTXsUnconfirmed and the anchors of Chain.Blocks.
+
+# Blockchain
+Blockchain.Update casts Tank once with "Tank as AnchorerBitcoin", calls FindPlacesAnchor on it before PlaceBlocks, and in the branch for the element "anchorer" calls the anchorer's PlaceAnchors and PlaceOutputsAnchored. ShowTXsSent stays in Blockchain and reads the anchorer's AnchorTXsUnconfirmed. Blockchain.Land checks AnchorTXsUnconfirmed through Tank cast to AnchorerBitcoin.
+
+# Views
+MiningView.axaml binds the Bitcoin tank's heap of anchors to ((models:AnchorerBitcoin)Tank).AnchorTXsUnconfirmed. MiningView.axaml.cs compares good.Origin with the AnchorTXsUnconfirmed of blockchain.Tank cast to AnchorerBitcoin. WithdrawalView.axaml binds the unconfirmed anchor TXs to ((models:AnchorerBitcoin)TankWithdrawal).AnchorTXsUnconfirmed instead of going through Chain.
+
+# Item Anchor placement
+This item makes every change above, because they build on each other and the code compiles only with all of them.</Solution><Items><Item><Number>1</Number><Name>Anchor placement</Name><Description>Move AnchorTXsUnconfirmed, PlaceAnchors and PlaceOutputsAnchored into AnchorerBitcoin, update uses.</Description><Status>finished</Status></Item></Items></Implementation></Step><Step><Number>1</Number><Name>Split tank</Name><Description>Split the shared tank class into Bitcoin and BToken classes.</Description><Committed>true</Committed><Implementation><Name>Split tank</Name><Repository></Repository><Solution># Classes
+The nested class Mining.Wallet in Models\Mining\Wallet.cs gives way to three classes in the namespace BTokenGUI.Models, all in one file Models\Mining\Tank.cs that replaces Wallet.cs. They are top-level classes, not nested in Mining, because C# forbids a nested class and a property of the same name in one class, and Mining's properties take the class names.
+
+Tank derives from ObservableObject and holds what both tanks share: Mining, TitleWithdrawal, Chain, Chips, Funds and the command OpenPanel, which calls Mining.OpenFormWithdrawal. Its constructor takes the Mining and the title. Mining.OpenFormWithdrawal becomes internal, since Tank is no longer nested in Mining.
+
+AnchorerBitcoin derives from Tank and holds Address, FundsUnconfirmed, ValueAnchored, FeesAnchors and OutputsAnchored. TankBToken derives from Tank and holds Level, BlockReward, LabelsScale with OnBlockRewardChanged, and the constants UNITS_PER_BTK and CountsCoinbaseLabeled. MethodWithdrawal disappears, because only AnchorerBitcoin withdraws.
+
+# Uses
+Mining's properties WalletBitcoin, WalletBToken and WalletWithdrawal become AnchorerBitcoin of type AnchorerBitcoin, TankBToken of type TankBToken and TankWithdrawal of type Tank. Mining.Withdraw sends the request method "withdrawBitcoin" directly and calls AnchorerBitcoin.Chain.SendCopy(AnchorerBitcoin) without checking which tank is open, because only AnchorerBitcoin's form offers the withdrawal. MainViewModel passes Mining.AnchorerBitcoin and Mining.TankBToken to the Blockchain constructors.
+
+Blockchain.Tank and the Blockchain constructor's parameter tank are typed Tank. Blockchain.PlaceOutputsAnchored writes the Bitcoin-only members through a cast of Tank to AnchorerBitcoin; a later step of the plan moves that method into AnchorerBitcoin.
+
+In MiningView.axaml.cs, the checks "is Mining.Wallet" become "is Tank", and the level animation types its tank as TankBToken and uses nameof(TankBToken.Level). In MiningView.axaml, which uses compiled bindings, the BToken tank's bindings to Tank.LabelsScale and Tank.Level cast Tank to TankBToken, such as ((models:TankBToken)Tank).Level.
+
+# Withdrawal form
+In WithdrawalView.axaml, every binding to WalletWithdrawal binds to TankWithdrawal. The Bitcoin-only parts, the funding address, the unconfirmed and confirmed funds lines, the anchored outputs, the anchor inputs line, the unconfirmed anchor TXs and the withdraw section, cast TankWithdrawal to AnchorerBitcoin. The withdraw section's visibility, formerly the check of MethodWithdrawal, becomes the check that this cast yields a value. The form opened from the BToken tank shows only its title, its funds and its chips. The staging agent checks in the running GUI that the form opened from the BToken tank hides every Bitcoin-only part and the form opened from the Bitcoin tank still shows them; if a failed cast does not hide them, it asks Claude.
+
+# Item Tank classes
+This item makes every change above, because they build on each other and the code compiles only with all of them.</Solution><Items><Item><Number>1</Number><Name>Tank classes</Name><Description>Split Mining.Wallet into Tank, AnchorerBitcoin and TankBToken, update all uses.</Description><Status>finished</Status></Item></Items></Implementation></Step></Steps></Plan>

@@ -1,0 +1,188 @@
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Show mined BToken blocks awaiting their anchors</Name><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Description># Goal
+On the BToken side, the BToken blocks the Miner has mined and that wait for their anchor to win get the same treatment as the gems of the anchors: each mined block is a unique physical good, shown in a vessel of its own, and it is moved between its places, never copied and never made invisible.
+
+# Starting point
+Each blockchain panel of ChainView holds a vessel that stands for the TX pool of that blockchain, on the side of its tip: the Bitcoin panel at its bottom, the BToken panel at its top, because the BToken panel shows its tip at the top. The Bitcoin vessel holds the unconfirmed anchor TXs. The BToken vessel stays empty until the snapshot of the node exposes the TXs of PoolTXBToken.
+
+# Source of the mined blocks
+The mined blocks live in BlocksStoredAwaitingAnchor of BlockchainBToken. The Miner stores every block it mines there with StoreBlockAwaitingAnchor, together with the Bitcoin height as lockTimeAnchor, and every anchor TX references exactly one such block by the HashBlockReferenced of its TXOutputTokenAnchor, so each mined block belongs to exactly one gem.
+
+A mined block leaves BlocksStoredAwaitingAnchor when its anchor wins and InsertBlock puts it into the BToken chain, or when HandleBlockParentInserted deletes it because its lockTimeAnchor lies BITCOIN_REORG_MARGIN Bitcoin blocks deep. A BToken block that a rollback removes from the BToken chain returns into BlocksStoredAwaitingAnchor through RollBackBlock, without lockTimeAnchor.
+
+# Pool of the mined blocks
+BlocksStoredAwaitingAnchor is almost like a TX pool, just for blocks: it holds the blocks that wait to enter the BToken chain, as the TX pool holds the TXs that wait to enter a block. So it is a second inlet of the BToken blockchain, and BlockchainBToken, the Blockchain model of the BToken blockchain, owns its vessel, as BlockchainBitcoin owns the vessel of the Bitcoin TX pool.
+
+The vessel of the mined blocks is drawn exactly like the vessel of the Bitcoin TX pool and symmetrical to it: at the top of the BToken panel, on the side of its tip, facing the Miner panel, as the Bitcoin vessel sits at the bottom of the Bitcoin panel facing the Miner panel from the other side.
+
+The BToken panel shows only this vessel, not the vessel of its TX pool. Blockchain therefore gets the constructor parameters IsTXPoolVisible and IsBlocksMinedPoolVisible, which decide which of the two vessels its panel shows: BlockchainBitcoin shows its TX pool and no pool of mined blocks, BlockchainBToken shows its pool of mined blocks and no TX pool.
+
+# Look of a mined block
+A mined block looks like a real, physical block, not like the expander rows with height and short hash that the BToken panel shows for the blocks of its chain. It is drawn as an isometric cube with three faces in different shades, built from Avalonia Path elements with geometry Data, Fill and Stroke, as TemplateAnchor draws the gem.
+
+# Flight of a mined block
+A mined block flies like a gem, on the same flight overlay above ChainView: from the Miner panel into its vessel when the Miner has mined it, from its vessel into the BToken chain when its anchor wins, and from the BToken chain back into its vessel when a rollback returns it to BlocksStoredAwaitingAnchor. As with the gems, the first snapshot after a start of the GUI places every mined block directly in its place without a flight.
+
+# Mined blocks whose anchor loses or misses
+When the anchor of a mined block loses the draw or is missed, nothing happens to the block at once: it stays in BlocksStoredAwaitingAnchor until HandleBlockParentInserted, which BlockchainBToken subscribes to blockchainParent.OnBlockInserted, deletes it once its lockTimeAnchor lies BITCOIN_REORG_MARGIN Bitcoin blocks deep. It is kept that long because a Bitcoin rollback could still let its anchor win.
+
+# Bitcoin reorgs deeper than BITCOIN_REORG_MARGIN
+After a Bitcoin reorg deeper than six blocks, a mined block whose anchor wins in the new fork is already deleted, so its slot is burned. BToken recovers from this on its own: the next winning BToken block forks from the parent of the lost block and outgrows its placeholder, and BToken accounts that lose their undo data are downloaded again from peers.
+
+What does not recover is the funds accounting of the Anchorer. AnchorerBitcoin deletes the spent records in OutputsOwnedStored at BITCOIN_REORG_MARGIN depth, so a deeper rollback cannot make those outputs unspent again, the funds stay understated, and neither a restart nor deleting the database helps, because the node keeps only compact Bitcoin blocks without TXs.
+
+The fix: the Bitcoin TXs that contain the own outputs of the Anchorer are stored in the compact Bitcoin block they belong to, which the node keeps forever. They are stored in the existing BlocksCompact of the Bitcoin blockchain, next to the anchors of each compact block, not in a storage of their own. Among them are the TXs that fund the Bitcoin tank of the Miner, because they pay to own outputs of the Anchorer. OutputsOwnedStored thereby becomes a cache that the Anchorer can rebuild at any time, so deep rollbacks and lost records both heal. The replay of the compact blocks on load must then also feed the Anchorer, which it does not today. Only the compact blocks of BToken are served to peers, never those of Bitcoin, so the stored wallet TXs do not reveal to peers which Bitcoin outputs belong to this node.
+
+# Flyout of a mined block and expanded blocks
+The Flyout of a mined block shows the same as the expanded header of a block in a blockchain panel: all the header data of the block, and in addition its TXs.
+
+Every expanded block in a blockchain panel shows its TXs as well, below its header data. The node keeps Bitcoin blocks only as compact blocks without TXs, so an expanded Bitcoin block shows only the TXs its compact block holds, its anchor TXs and the own TXs of the Anchorer, which is exactly what is expected, while BToken blocks and mined blocks show all their TXs.
+
+# End of a mined block that does not win
+A mined block does not rot when its anchor loses the draw or is missed. It simply stays in its vessel, as its record stays in BlocksStoredAwaitingAnchor, until HandleBlockParentInserted deletes that LiteDB record. Then the mined block blows up in its vessel, so it gets a visible end instead of just vanishing.
+
+# Pairing of a mined block with its gem
+The GUI shows which mined block each gem would bring into the BToken chain by giving both the same colour. A colour of a Fill is an Avalonia SolidColorBrush over an ARGB Color of four bytes. The mined block takes its colour from the last bytes of its header hash, and the gem from the last bytes of the HashBlockReferenced of its TXOutputTokenAnchor, which is the same hash, so a gem and its mined block always share their colour. Only three bytes give red, green and blue, and alpha stays opaque, so that no colour turns transparent.
+
+This colour replaces the fixed orange of the gems and the rotten brown. The glow of a gem takes its pair colour too. A rotten gem keeps its colour and only no longer glows. Highlighting a gem and its mined block on hover is not needed for now.</Description><Subplans><Subplan><Number>6</Number><Name>Block TXs</Name><Description>Show TXs in Flyout and expanded blocks</Description><Implementation><Name>Block TXs</Name><Solution># Scope
+This step shows the TXs of a block: below the header data of every expanded block in a blockchain panel, and in a new Flyout of a mined block, which shows the same as an expanded block. The first item changes the repository BTokenCore, the second the repository BTokenGUI.
+
+# Loading on demand
+The TXs are not added to getSnapshotState. The GUI polls that snapshot every second for COUNT_BLOCKS_NEWEST blocks of each blockchain plus all mined blocks, and a BToken block can hold up to SIZE_BLOCK_MAX of TXs, so the node would parse full blocks every second for data nobody looks at. Instead the GUI loads the TXs of one block once, when Reto expands the block or opens the Flyout of the mined block. The TXs of a block never change, so the loaded list stays valid, also when the block moves between vessel and chain.
+
+# Item TXs RPC
+RPCServer gets the method getTXsBlock with the parameters blockchain, Bitcoin or BToken, and hash. The hash comes in the form the snapshot writes it, ToHexString, which reverses the bytes, so RPCServer reads it with ToBinary, not with ReadBytesHex. The method runs in RunLocked and returns the list of GetSnapshotState of the TXs, or null when the node does not hold the block.
+
+Blockchain gets the virtual method GetBlockStoredParsed with a hash: it finds the header of the main chain with ChainRoot.TryGetHeader, loads its document from GetBlocksLoaded by height and parses it with TryParseBlockStored. For Bitcoin this parses the compact block, so the block carries its TXsWallet; for BToken it parses the full block from BlocksStored, so it carries all its TXs. RPCServer returns TXs and TXsWallet together. BlockchainBToken overrides it and first looks the hash up in BlocksStoredAwaitingAnchor: for a mined block it parses the header from blockBytes, sets its Height from the field height, as the snapshot of the mined blocks does, and parses the block with TryParseBlockStored.
+
+An expanded Bitcoin block therefore shows the wallet TXs of the Anchorer, which include its own anchor TXs, because they spend own outputs. The anchors of other nodes are kept in the compact block only as TXOutputTokenAnchor, not as TXs, so they are not shown.
+
+TXBToken has no GetSnapshotState of its own, so the base TX.GetSnapshotState lacks the source account. TXBToken overrides it and adds addressSource, as GetTXsAccount already reports it, with IDAccountSource.BinaryToBase58Check; the coinbase has no source account and gets none.
+
+# Item Block details
+Anchor today parses and shows the Fields, Inputs and Outputs of its anchor TX. This parsing moves into a new class TX nested in Blockchain, with Fields, Inputs and Outputs and the existing ParseFields, and Inputs empty when the JSON has no inputs, as for BToken TXs. Anchor keeps a property TX instead of its own three lists. Cost: one new class. Benefit: one parsing and one look for every TX, the anchor TX in the Flyout of a gem as well as the TXs of a block.
+
+In ChainView, the content of the Flyout of a gem below its title and the missed warning moves into a DataTemplate TemplateTX that shows Fields, Inputs and Outputs, and TemplateAnchor uses it for its TX.
+
+Block gets the observable property TXs, a list of TX that stays null until loaded, and an async method LoadTXs, which does nothing when TXs is already set or a load is running, and otherwise calls getTXsBlock through Node.SendRequest with the Name of its Blockchain, passed to the constructor of Block, and its Hash, and sets TXs from the result on the UI thread. A failed request leaves TXs null, so the next expansion tries again.
+
+The content of the Expander of a block moves into a DataTemplate TemplateBlockDetails: the header Fields with the existing two column field template, followed by a title TXs and the TXs with TemplateTX. The Expander uses it as content. TemplateBlockMined wraps its cube Paths in a transparent Button with a Flyout whose content is TemplateBlockDetails, as TemplateAnchor wraps the gem. ChainView calls LoadTXs of the block in the Expanding event of the Expander and in the Opening event of the Flyout of the cube.</Solution><ImplementerItem>2</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>TXs RPC</Name><Description>Node serves TXs of a block by hash</Description><Committed>true</Committed><Status></Status></Item><Item><Number>2</Number><Name>Block details</Name><Description>Expanded blocks and mined Flyouts show TXs</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>5</Number><Name>Wallet TXs</Name><Description>Store Anchorer TXs in Bitcoin compact blocks</Description><Implementation><Name>Wallet TXs</Name><Solution># Scope
+This step makes the funds accounting of the Anchorer survive Bitcoin rollbacks deeper than BITCOIN_REORG_MARGIN and lost records. The compact Bitcoin blocks keep the wallet TXs of the Anchorer, and OutputsOwnedStored becomes a cache that AnchorerBitcoin rebuilds from them. All changes lie in the repository BTokenCore. Showing these TXs in an expanded Bitcoin block belongs to the later step of the Flyout.
+
+# Which TXs are wallet TXs
+A wallet TX is a Bitcoin TX that pays to a key of the Anchorer or spends an output of OutputsOwnedStored. Both kinds are needed: the paying TXs, among them the TXs that fund the Bitcoin tank of the Miner, create the outputs, and the spending TXs, the anchor TXs and withdrawal TXs, mark them spent. A replay with only the paying TXs would overstate the funds.
+
+# Starting point
+InsertBlocksQueued writes the compact block inside the transaction of the insertion, after OnBlockInsertedInTransaction, through CreateDocumentBlockCompact, which stores the serialized header and the anchors in the field blockBytes. BlockchainBToken uses the same BlocksCompact and serves these blockBytes unchanged to peers in GetBlocksCompactSerialized, and BlocksCompactMessage parses them as header plus anchors, so the byte format of blockBytes must not change.
+
+AnchorerBitcoin.InsertBlockParentFunds runs inside that transaction, through Anchorer.InsertBlockParent subscribed to OnBlockInsertedInTransaction, and deletes spent records at BITCOIN_REORG_MARGIN depth. AnnounceBlocksLoaded replays the compact blocks on load only through OnBlockInserted, which the Anchorer does not subscribe to.
+
+A rolled back Bitcoin block comes from LoadBlockParsed, which parses only the compact block, so its TXs stay empty, and RollBack queues a rolled back block again only when its TXs are not empty. The wallet TXs therefore must not go into TXs of the block.
+
+# Item Wallet storage
+Block gets the list TXsWallet. AnchorerBitcoin.InsertBlockParentFunds adds every TX of the block that it recognises as wallet TX, while it updates the records, to TXsWallet and sets its TXRaw. Because a TX parsed from a received block has no TXRaw, the constructor of TXBitcoin that parses from a buffer stores the start index of the TX in the buffer in a new field IndexBuffer and its length in the existing CountBytes, and InsertBlockParentFunds cuts TXRaw from block.Buffer with them. Copying the bytes of every TX in the parser would cost an allocation per TX of every Bitcoin block, only to throw nearly all away.
+
+CreateDocumentBlockCompact gets TXsWallet as additional parameter and writes, only when the list is not empty, the field tXsWallet with the VarInt count followed by the raw TXs. InsertBlocksQueued passes block.TXsWallet; InsertBlockCompact of the BToken compact sync passes an empty list. BToken blocks have no Anchorer, so their documents stay as they are, and blockBytes keeps its format for both blockchains. Storing the TXs in a field of the same document keeps them next to the anchors of the compact block without a storage of their own, and a peer never sees them, because only blockBytes of BToken is served and Bitcoin compact blocks are not served at all.
+
+ParseBlockCompact gets the document as parameter and parses the field tXsWallet, if present, with Parser.ParseTX into TXsWallet; its callers ParseBlockStored and AnnounceBlocksLoaded both hold the document already.
+
+# Item Funds rebuild
+The loop of AnnounceBlocksLoaded that loads and parses the compact blocks of the main chain from the root to the tip moves into an internal method LoadBlocksCompactMainChain of Blockchain that yields the parsed blocks; AnnounceBlocksLoaded announces each of them as before.
+
+AnchorerBitcoin gets RebuildFunds with the height up to which it replays: it deletes all records of OutputsOwnedStored and, for every block of LoadBlocksCompactMainChain up to that height, calls InsertBlockParentFunds with a block that carries the header and as TXs the TXsWallet of the compact block. Only the funds are replayed, not Anchorer.InsertBlockParent, so the stored anchors are not touched. The deletion of spent records at BITCOIN_REORG_MARGIN depth stays, because the replay restores them whenever they are needed again.
+
+AnchorerBitcoin gets the field HeightSpentDeleted, raised in InsertBlockParentFunds to the height minus BITCOIN_REORG_MARGIN up to which it deletes spent records. RollBackBlockParentFunds keeps its handling of the anchors that spend outputs created in the block, and then, when the height of the block is at most HeightSpentDeleted, calls RebuildFunds up to the height below the block instead of resetting the records itself, because the records spent in this block are gone. The compact block of the rolled back block is still stored at that moment, so the replay is limited by height, not by what is stored. A deep reorg replays once per rolled back block below the margin; such reorgs are rare and the compact blocks are small. The replay sets HeightSpentDeleted again from the replayed heights.
+
+# Rebuild on load in the load pass
+The node already walks every compact Bitcoin block on each start, in AnnounceBlocksLoaded. The rebuild on load therefore rides on that same pass instead of walking the compact blocks a second time: the item Funds rebuild first implemented it as a separate call of RebuildFunds in Node.Start after BlockchainBToken.Load, and this call is removed again.
+
+Blockchain gets the event OnBlockLoaded, which AnnounceBlocksLoaded raises for each loaded compact block right before it announces OnBlockInserted. Cost: one new event. Benefit: one pass over the compact blocks on load, and no call in Node that has to know both objects. OnBlockInserted itself cannot serve, because the Anchorer would then also receive every live insertion a second time, after OnBlockInsertedInTransaction.
+
+The Anchorer clears OutputsOwnedStored before the pass and replays each loaded block as it arrives: AnchorerBitcoin deletes all records and resets HeightSpentDeleted in its constructor, which runs before Load, and subscribes to OnBlockLoaded with the same replay of one compact block that RebuildFunds runs in its loop, calling InsertBlockParentFunds with a block that carries the header and as TXs the TXsWallet. This replay of one compact block becomes a method shared by RebuildFunds and the handler of OnBlockLoaded.
+
+The pass runs without an outer LiteDB transaction, because the BToken handlers of OnBlockInserted in the same pass open their own transactions. This costs little: the Anchorer writes only for the few blocks that hold wallet TXs, and the DeleteMany of spent records for every other block almost always finds nothing to delete.
+
+# Existing databases
+The databases of existing nodes hold compact Bitcoin blocks without tXsWallet, so after this step their first rebuild on load loses the funds of older outputs from the count of the Anchorer, while the coins themselves stay on the Bitcoin chain. Such a node deletes its database once; the resync downloads the Bitcoin blocks from the root again and finds every wallet TX, also the TXs that fund the Bitcoin tank of the Miner.</Solution><ImplementerItem>3</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Wallet storage</Name><Description>Compact Bitcoin blocks keep the Anchorer's TXs</Description><Committed>true</Committed><Status></Status></Item><Item><Number>2</Number><Name>Funds rebuild</Name><Description>Rebuild OutputsOwnedStored on load and deep rollback</Description><Committed>true</Committed><Status></Status></Item><Item><Number>3</Number><Name>Load replay</Name><Description>Rebuild funds within the load pass</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>4</Number><Name>Pair colour</Name><Description>Colour gems and mined blocks by hash</Description><Implementation><Name>Pair colour</Name><Solution># Scope
+This step gives a gem and the mined block it would bring into the BToken chain the same colour, derived from the hash of that block. All changes lie in the repository BTokenGUI. The node snapshot already delivers both hashes: a mined block carries hash, and the output of an anchor carries hashBlockReferenced, which TXOutputTokenAnchor.GetSnapshotState writes with the same ToHexString as the header hash, so both strings are equal for a pair.
+
+# Brush of a good
+Good gets the property BrushPair of type IBrush, set by the constructors of its subclasses, and a static method that creates it from a hash string: it takes the last six hex digits, three bytes, as red, green and blue of an opaque Color, and returns a SolidColorBrush over it. Block sets BrushPair from its Hash. Anchor sets it from hashBlockReferenced of the one output that carries this property in the outputs of its JSON.
+
+Every block gets a BrushPair, also the blocks of the chain and the Bitcoin blocks, because Block is one class; only the cube uses it.
+
+# Templates
+In ChainView, the Path of the gem in TemplateAnchor binds Fill to BrushPair, and the styles Path.gem and Path.gem.rotten with the fixed DarkOrange and the rotten brown are removed together with the classes gem and rotten on that Path. The glow Path binds Fill and Stroke to BrushPair instead of the fixed #FFB347. A rotten gem keeps its colour and only loses the glowing class, which it already does today through Classes.glowing bound to the negation of IsRotten.
+
+In TemplateBlockMined, the base Path of the cube binds Fill to BrushPair instead of SystemControlHighlightAccentBrush; the two black overlays keep shading the left and right faces, and the flash of the explosion stays white.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Pair brush</Name><Description>Gems and cubes fill with hash colour</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>3</Number><Name>Mined explosion</Name><Description>Blow up deleted mined blocks in vessel</Description><Implementation><Name>Mined explosion</Name><Solution># Scope
+This step gives a mined block that leaves BlocksStoredAwaitingAnchor without entering the BToken chain a visible end: it blows up in its vessel instead of vanishing. This happens when HandleBlockParentInserted deletes its record because its lockTimeAnchor lies BITCOIN_REORG_MARGIN Bitcoin blocks deep, and also when InsertBlock prunes it by height. All changes lie in the repository BTokenGUI; the node snapshot already shows the deletion, because the block disappears from blocksAwaitingAnchor and does not appear in headers.
+
+# Starting point
+PlaceBlocks of the previous step first removes every block whose hash is in neither headers nor blocksAwaitingAnchor from its place, then inserts or moves the blocks of both lists at their index, limited to the count of the destination.
+
+# Explosion state
+Block becomes partial and gets the observable property IsExploding. In the first pass of PlaceBlocks, a block that is in neither list, sits in BlocksMined, does not fly and does not explode yet, is not removed once IsPlaced is set: PlaceBlocks sets IsExploding and leaves it in BlocksMined. A block that already explodes is removed, so an exploding block stays exactly one snapshot interval in its vessel. Every other vanished block is removed directly as before, such as a block that drops out of the window of COUNT_BLOCKS_NEWEST.
+
+This keeps the removal in the model and needs no callback from the view: the explosion animation only has to be shorter than MILLISECONDS_INTERVAL_POLL_NODE of one second.
+
+# Insert position
+Because an exploding block stays in BlocksMined for one more snapshot, the index of a block in its JSON list no longer matches its index in the destination. PlaceBlocks therefore inserts a block right after the block that precedes it in its JSON list, at index 0 when it has no predecessor there, instead of at its JSON index limited by the count. This also keeps the order right while a flying block still sits in its old place.
+
+# Animation
+In ChainView, the root Panel of TemplateBlockMined binds Classes.exploding to IsExploding and gets a ScaleTransform as RenderTransform with RenderTransformOrigin at its centre. A style Panel.exploding runs an animation of about 0.6 seconds with FillMode Forward: the cube swells to about two and a half times its size and fades to Opacity 0, with a short bright flash at the start, a white blurred Path behind the cube whose Opacity goes up and back down, so that the block bursts rather than just fades. The flash Path is part of the template with Opacity 0 and IsHitTestVisible false, as the glow of the gem.
+
+The overlay ItemsFlightsBToken uses the same template, but a flying block never explodes, so the class never applies there.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Block explosion</Name><Description>Deleted mined blocks burst before leaving vessel</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>2</Number><Name>Mined flights</Name><Description>Fly mined blocks between Miner, vessel, chain</Description><Implementation><Name>Mined flights</Name><Solution># Scope
+This step lets a mined block fly like a gem: from the Miner panel into the vessel of BlocksMined when the Miner has mined it, from that vessel into Blocks when its anchor wins, and from Blocks back into the vessel when a rollback returns it to BlocksStoredAwaitingAnchor. The first snapshot after a start of the GUI places every block directly. The explosion of a deleted mined block, the Flyout and the pair colour belong to later steps; a mined block that leaves BlocksStoredAwaitingAnchor without entering the chain still simply disappears. All changes lie in the repository BTokenGUI; the node snapshot of the previous step already delivers everything.
+
+# Starting point
+The flight mechanism today is made for gems only. Blockchain.Flights is an ObservableCollection of Anchor, Anchor carries Origin and Destination, PlaceAnchors skips anchors in Flights, and Blockchain.Land adds the anchor to its Destination at the end. ChainView.StartFlight casts the flying item to Anchor, flies it from the centre of the ItemsControl of its Origin, or from PanelConverter when Origin is null, to the right edge of the ItemsControl of its Destination, and calls BlockchainBitcoin.Land. The overlay ItemsFlights binds only BlockchainBitcoin.Flights.
+
+Landing by Add at the end works for gems, whose order in a place does not matter, but not for a block in Blocks, which must land at the index of its height.
+
+# Item Good flights
+The flight mechanism is redefined so that it serves every moved good: a good is moved into its destination at once, at its final index, and only its visual flies there. The new class Good, nested in Blockchain like Anchor, is the base of Anchor and Block. Cost: one new class. Benefit: one flight mechanism for gems and mined blocks, landing at the right index without any index logic in Land, and an exact landing point, because the destination container of the good already exists.
+
+Good derives from ObservableObject and carries Hash, the observable property IsFlying and Origin, an IList that holds the collection the good left, null for the Miner. Anchor drops its own Hash, Origin and Destination. Flights becomes an ObservableCollection of Good.
+
+Blockchain gets a generic method Move that takes a good, its current place, its destination and the index in the destination: it removes the good from its place, inserts it into the destination at the index, and when the flag IsPlaced is set, it sets IsFlying, sets Origin to the place and adds the good to Flights. PlaceAnchors uses Move with the index at the end of the destination. IsAnchorsPlaced becomes IsPlaced, set at the end of Update, because the next item uses it for blocks too.
+
+An anchor in Flights is still not moved before it has landed, so that one good never has two flights at a time. Because a flying anchor now already sits in its destination, PlaceAnchors removes it from placesAnchor before it skips it, otherwise the final loop over placesAnchor would remove it from its destination.
+
+Land takes a Good, removes it from Flights, sets IsFlying to false and Origin to null; it no longer adds the good anywhere.
+
+In ChainView, the root Panel of TemplateAnchor binds Classes.flying to IsFlying. A style Panel.flying sets Opacity 0, so the good stays invisible in its destination while it flies, and a later style for the overlay sets Opacity 1 for its flying visual. StartFlight works on Good: the start point stays the centre of the ItemsControl whose ItemsSource is Origin, or PanelConverter for null; the end point is the centre of the container of the good in its destination, found as the visual descendant outside the overlay whose DataContext is the good. The direct Opacity setting on the overlay container stays, to hide the visual until both points are known. StartFlight calls Land on the Blockchain that is the DataContext of the overlay, so the overlay ItemsFlights binds its DataContext to BlockchainBitcoin and its ItemsSource to Flights.
+
+The gems fly as before, only their landing point moves from the right edge of the destination to the slot of the gem.
+
+# Item Block flights
+SyncBlocks of the previous step is replaced by PlaceBlocks, which treats Blocks and BlocksMined as the two places of a block, as PlaceAnchors treats Anchors and the Anchors of the blocks. It builds a dictionary of all blocks of both collections by Hash with their place, and walks first the headers in display order with destination Blocks, then blocksAwaitingAnchor with destination BlocksMined, each with its index in that list. A known block whose place differs from its destination is moved with Move, so a winning mined block flies from the vessel into the chain and a rolled back block flies back into the vessel. A new block in Blocks, which comes from a peer or from the start, is inserted directly. A new block in BlocksMined is moved with origin null after IsPlaced is set, so it flies from PanelConverter of the Miner panel. Every block left in the dictionary is removed from its place without flight, such as a block that drops out of the window of COUNT_BLOCKS_NEWEST. A block in Flights is not moved before it has landed, with the same care for the dictionary as for the anchors.
+
+The Bitcoin blockchain has no blocksAwaitingAnchor, so its blocks are only inserted and removed as today.
+
+In ChainView, a second overlay ItemsFlightsBToken beside ItemsFlights binds its DataContext to BlockchainBToken, its ItemsSource to Flights and its ItemTemplate to TemplateBlockMined, and ContainerPrepared of both overlays calls StartFlight. The root Panel of TemplateBlockMined and the Expander of a block in Blocks bind Classes.flying to IsFlying, so the style of the previous item hides them in their destination during the flight. The flying visual of a block is always the cube, also on its way into or out of the chain.
+
+A block moved from the chain to the vessel or back keeps its Fields from its creation; the Flyout step decides which data a mined block shows.</Solution><ImplementerItem>2</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Good flights</Name><Description>Generalize gem flights to any Good</Description><Committed>true</Committed><Status></Status></Item><Item><Number>2</Number><Name>Block flights</Name><Description>Mined blocks fly between Miner, vessel, chain</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>1</Number><Name>Mined pool</Name><Description>Show mined blocks in their BToken vessel</Description><Implementation><Name>Mined pool</Name><Solution># Scope
+This step makes the mined blocks visible: the node snapshot of the BToken blockchain lists the blocks of BlocksStoredAwaitingAnchor, and the BToken panel shows them as cubes in a vessel at its top. Flights, the Flyout with header data and TXs, the explosion and the pair colour belong to later steps. In this step a mined block simply appears in its vessel and disappears from it when it leaves BlocksStoredAwaitingAnchor.
+
+The cube is part of this step, because the vessel needs a look for its content and any interim look would be thrown away.
+
+The first item changes the repository BTokenCore, the second the repository BTokenGUI.
+
+# Item Snapshot mined
+RPCServer.GetSnapshotState builds the snapshot of the BToken blockchain with BlockchainBToken.GetSnapshotState, which today is the virtual Blockchain.GetSnapshotState returning only the key headers. BlockchainBToken overrides it, calls the base method and adds the key blocksAwaitingAnchor: a list with one entry per document of BlocksStoredAwaitingAnchor, ordered by its field height.
+
+For each document the override parses the header from the field blockBytes with Parser.ParseHeader, sets its Height from the field height, as LoadTree does for compact blocks, and takes the header's GetSnapshotState. If the document has the field lockTimeAnchor, the entry gets lockTimeAnchor too. The TXs of the block stay out of the snapshot until the step of the Flyout.
+
+HeaderBToken.GetSnapshotState writes heightParent from HeaderParent.Height, but a header parsed from a stored document has no HeaderParent. HeaderBToken.GetSnapshotState therefore writes heightParent only when HeaderParent is set.
+
+The snapshot runs inside RunLocked of BlockchainBToken, so reading BlocksStoredAwaitingAnchor needs no further locking.
+
+# Item Mined vessel
+Blockchain of BTokenGUI gets the constructor parameters isTXPoolVisible and isBlocksMinedPoolVisible, stored in the properties IsTXPoolVisible and IsBlocksMinedPoolVisible, and the collection BlocksMined of type ObservableCollection of Block. MainViewModel creates BlockchainBitcoin with isTXPoolVisible true and isBlocksMinedPoolVisible false, and BlockchainBToken with isTXPoolVisible false and isBlocksMinedPoolVisible true. A mined block reuses the class Block, which already carries Hash, Height, HashShort and the Fields the later Flyout needs, so no new class is introduced.
+
+Blockchain.Update today syncs Blocks with the headers: it removes blocks whose hash is missing and inserts new ones at their index. This logic moves into a method that syncs a given ObservableCollection of Block with a given list of JSON blocks, and Update calls it for Blocks with the headers and, when the snapshot has the property blocksAwaitingAnchor, for BlocksMined with that list. Keeping existing Block objects is what lets a later step fly a mined block instead of recreating it.
+
+In ChainView, TemplateBlockchain holds two vessels side by side in the tip slot: the existing one bound to Anchors with IsVisible bound to IsTXPoolVisible, and a new one bound to BlocksMined with IsVisible bound to IsBlocksMinedPoolVisible, using the new TemplateBlockMined. Both carry the class vessel, so the existing styles dock them at the tip side, the top for BToken. The attributes the two vessels share, BorderBrush, BorderThickness, alignment, MinWidth and MinHeight, move into the style Border.vessel, and the WrapPanel items panel into a style for the inner ItemsControl, so the vessel markup is not repeated.
+
+TemplateBlockMined draws an isometric cube of about the size of the gem, from three Avalonia Path elements with Data, Fill and Stroke, as TemplateAnchor draws the gem: a top face, a left face and a right face. All three faces share one base Fill, for now SystemControlHighlightAccentBrush, and the left and right faces are darkened by a semi transparent black overlay Path each, so that the step of the pair colour only has to replace the one base Fill. The stroke is the thin light stroke of the gem.
+
+The BToken vessel of Anchors becomes invisible, which is intended: it stayed empty anyway, because the BToken snapshot has no anchorer.</Solution><ImplementerItem>2</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Snapshot mined</Name><Description>Node snapshot exposes BlocksStoredAwaitingAnchor headers</Description><Committed>true</Committed><Status></Status></Item><Item><Number>2</Number><Name>Mined vessel</Name><Description>BToken panel shows mined blocks as cubes</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan></Subplans></Plan>

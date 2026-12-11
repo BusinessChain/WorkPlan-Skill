@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Complete the split of TX pool and miner</Name><Description># Goal
+
+The MiningView already shows the converter split into the TX pool chamber and the miner, with the anchor TXs in the canister and no anchor tank. This plan completes that picture: the code uses the picture's words, every component opens its own form, TXs look like TXs everywhere, and the core's ownership matches what the picture shows around the miner.
+
+# Names
+
+The word converter disappears from the GUI code. Following the shared vocabulary, the GUI's names for the two parts use the core's words Miner and TXPool: ConverterView becomes MinerView, and the converter's other names, such as PanelConverter, ItemsNeutronsConverter, OpenFormConverterCommand, IsFormConverterOpen and the title "Converter budget", follow. The GUI collection TXsPool becomes TXPool, the core's name.
+
+# Forms
+
+Clicking the miner opens MinerView, the miner's budget with Start and Stop. Clicking the TX pool chamber opens TXsPoolView, which no component opens today.
+
+# TXs as neutrons, outputs as chips
+
+Every TX is drawn as a neutron, every output as a chip. A confirmed anchor in a Bitcoin block is its OP_RETURN output and therefore stays a chip. Our own TX on its way from the BToken tank to the TX pool and a mined TX on its way into its block stay neutrons the whole way, instead of flying as chips.
+
+# The miner owns the anchorer
+
+In the core, Node creates AnchorerBitcoin and the Miner side by side, and the Miner refers to it as AnchorerParent. Instead, the Miner owns its parent chain's anchorer: the parent chain creates the anchorer for the Miner, since the Miner knows its parent only as an abstract Blockchain, and NetworkBitcoin and the RPC server reach the anchorer through the Miner. The canister and both tanks then have the Miner as their only owner, as the picture shows them around the miner.</Description><Repository>C:\Users\reto\source\repos\BTokenGUI;C:\Users\reto\source\repos\BTokenCore</Repository><Steps><Step><Number>4</Number><Name>Own anchorer</Name><Description>The miner owns its parent chain's anchorer in the core</Description><Committed>true</Committed><Implementation><Name>Own anchorer</Name><Repository>C:\Users\reto\source\repos\BTokenCore</Repository><Solution># Context
+
+Node.cs creates AnchorerBitcoin itself (field AnchorerBitcoin, line 34, from BlockchainBitcoin, NetworkBitcoin and liteDatabaseBitcoin) and passes it into the Miner's constructor (Miner.cs line 47), which stores it as AnchorerParent. The anchorer subscribes on construction to its parent chain's events OnBlockInsertedInTransaction, OnBlockRolledBackInTransaction and OnBlockLoaded, and registers itself as NetworkBitcoin.Anchorer, which FeeFilterMessageBitcoin reads. It must therefore exist before Node.Start loads the chains, which holds as long as the Miner is constructed where it is today. Blockchain already holds the LiteDatabase it was opened with, which is the same instance Node passes to the anchorer today.
+
+# Anchorer ownership
+
+Blockchain gets the factory method internal virtual Anchorer CreateAnchorer(Network network), following the Create naming of CreateHeaderRoot. Its base implementation throws NotSupportedException, because only Bitcoin is a parent chain today, so BlockchainBToken needs no override. BlockchainBitcoin overrides it and returns new AnchorerBitcoin(this, (NetworkBitcoin)network, LiteDatabase). The anchorer's self-registration as NetworkBitcoin.Anchorer stays unchanged.
+
+The Miner's constructor loses its anchorer parameter and sets AnchorerParent = blockchainParent.CreateAnchorer(networkParent). AnchorerParent becomes internal, so that others reach the anchorer through the Miner.
+
+Node loses its field AnchorerBitcoin and its construction. RPCServer reaches the anchorer as Node.MinerBToken.AnchorerParent for the snapshot, the wallet keys and the wallet import, and casts it to BlockchainBitcoin.AnchorerBitcoin for CreateTXWithdrawal, which only AnchorerBitcoin has.
+
+# Testbench
+
+In BTokenCore-Testbench, MinerTestbench (Tests\Test_Testbench.Miner.cs) creates the anchorer itself and passes it to the Miner. Instead, BlockchainParentFake (Tests\Test_Testbench.ParentFake.cs) overrides CreateAnchorer and returns an AnchorerParentFake, and MinerTestbench fills its typed field Anchorer from the Miner's AnchorerParent by a cast, so the tests in TestMiner.cs keep their access to AnchorerParentFake's members. BlockchainBitcoinEasy in TestBlockchainBitcoin.cs creates its anchorer without a Miner and stays unchanged. The Testbench already fails to build because of the removed CreateModuleInbound, which is outside this step.</Solution><Items><Item><Number>1</Number><Name>Anchorer ownership</Name><Description>The Miner creates its anchorer through the parent chain</Description><Status>finished</Status></Item></Items></Implementation></Step><Step><Number>3</Number><Name>Draw neutrons</Name><Description>Every TX looks like a neutron, every output a chip</Description><Committed>true</Committed><Implementation><Name>Draw neutrons</Name><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Solution># Context
+
+In MiningView.axaml, the flights in ItemsFlights get their template from the DataTemplates of PanelMachine: an Anchor gets TemplateNeutronAnchor, a Chip TemplateChip and a Block TemplateMiniature. StartFlight in MiningView.axaml.cs switches the template for some flights. Two TX flights still show a TX as a chip on part of their way. All other TXs are already neutrons: TXs relayed by peers, pool TXs, anchor TXs in flights and in the canister, and the copies sent through the hoses. A confirmed anchor in a Bitcoin block is its OP_RETURN output and stays a chip in TemplateAnchor. The spent Bitcoin output that flies into the miner stays a Bitcoin neutron, as Reto described the anchor's creation. The routes of both flights stay as they are.
+
+# TX templates
+
+Our own TX flying from the BToken tank to the TX pool (isSubmitted in StartFlight) starts as TemplateChip and switches to TemplateNeutron only at the top of the neckTank pipe. It gets TemplateNeutron from the start instead, by adding isSubmitted to the condition that already sets TemplateNeutron for isMined and peer TXs. Its condensation out of the tank stays and works on the neutron.
+
+A mined pool TX (isMined) flies as TemplateNeutron to the tank, then switches to TemplateChip and condenses before flying to its block. It stays TemplateNeutron the whole way: the template switch after the pipe leg sets a template only for isAssembled (TemplateNeutronBitcoin), and the condensation that followed the switch to the chip is removed.</Solution><Items><Item><Number>1</Number><Name>TX templates</Name><Description>Submitted and mined TXs keep the neutron template throughout</Description><Status>finished</Status></Item></Items></Implementation></Step><Step><Number>2</Number><Name>Open forms</Name><Description>Miner and TX pool chamber each open their own form</Description><Committed>true</Committed><Implementation><Name>Open forms</Name><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Solution># Context
+
+In MiningView.axaml, the panel PanelTXPoolMiner, whose DataContext is Mining, holds one transparent Button over both parts, Width 109, Height 80, Margin 33,30, bound to OpenFormMinerCommand. So a click on the TX pool chamber opens MinerView too, and no component opens TXPoolView. Blockchain.OpenFormTXPool in Models\Blockchain.cs already exists as a RelayCommand and sets IsFormTXPoolOpen, which TXPoolView shows for BlockchainBToken.
+
+# Split button
+
+The single Button is replaced by two transparent Buttons at the same place in the panel, each covering exactly its part. The miner's Button is clipped to GeometryMiner and binds OpenFormMinerCommand on Mining, as today. The TX pool's Button is clipped to GeometryTXPool and binds OpenFormTXPoolCommand on BlockchainBToken, reaching it the way the pool swirl's Panel does: DataContext bound to BlockchainBToken of the MiningView's MainViewModel, with x:DataType models:Blockchain. Both Buttons keep Padding 0, a transparent Background and BorderThickness 0, so the drawing stays unchanged. The spool between the parts opens no form.</Solution><Items><Item><Number>1</Number><Name>Split button</Name><Description>One button per part opens MinerView or TXPoolView</Description><Status>finished</Status></Item></Items></Implementation></Step><Step><Number>1</Number><Name>Rename converter</Name><Description>The GUI code names both parts with the core's words</Description><Committed>true</Committed><Implementation><Name>Rename converter</Name><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Solution># Context
+
+The converter in MiningView is already drawn as two parts, the TX pool chamber on the left and the miner's fusion stage on the right. Its code names still say converter, chamber pool or chamber fusion. Following the shared vocabulary in the BTokenGUI CLAUDE.md, every such name takes the core's word: Miner for the fusion stage and everything about mining, TXPool for the TX pool. The step only renames; behaviour and drawing stay unchanged. Every item keeps file encodings, byte order marks and line endings, and finds references with the LSP tool before falling back to text search.
+
+The RPC parameter countTXsPool in MainViewModel stays, because the core's RPCServer reads it under that name and the core lies outside this step's repository.
+
+# Miner names
+
+The form view ConverterView becomes MinerView: the files Views\ConverterView.axaml and Views\ConverterView.axaml.cs are renamed, together with the class, its x:Class and the elements in MainWindow.axaml and MainViewMobile.axaml. Its title "Converter budget" becomes "Miner budget". In Models\Mining\Mining.cs, IsFormConverterOpen, OpenFormConverter and CloseFormConverter become IsFormMinerOpen, OpenFormMiner and CloseFormMiner, and their generated commands follow in MinerView.axaml and in the Button of MiningView.axaml that today binds OpenFormConverterCommand.
+
+# TXPool names
+
+In Models\Blockchain.cs, the collection TXsPool becomes TXPool, PlaceTXsPool becomes PlaceTXPool, and IsFormTXsPoolOpen, OpenFormTXsPool and CloseFormTXsPool become IsFormTXPoolOpen, OpenFormTXPool and CloseFormTXPool. Every use follows: the binding of the pool swirl's ItemsControl in MiningView.axaml, isMined and isSubmitted in MiningView.axaml.cs, and the form view. The form view TXsPoolView becomes TXPoolView: its files, class, x:Class, bindings and the elements in MainWindow.axaml and MainViewMobile.axaml are renamed.
+
+# Machinery names
+
+In MiningView.axaml, the resource GeometryChamberPool becomes GeometryTXPool, GeometryChamberFusion becomes GeometryMiner, GeometryConverterGlow, which outlines only the fusion stage, becomes GeometryMinerGlow, and GeometryConverter, the silhouette of both parts with the spool used for the drop shadow, becomes GeometryTXPoolMiner. The panel PanelConverter, which holds both parts, becomes PanelTXPoolMiner. The pool swirl's ItemsControl ItemsNeutronsConverter takes the name of the collection it shows, TXPool, as the canister's control does. In MiningView.axaml.cs, CenterChamberPool becomes CenterTXPool, CenterChamberFusion becomes CenterMiner, and the local pointConverter becomes pointMiner.</Solution><Items><Item><Number>1</Number><Name>Miner names</Name><Description>ConverterView and its form members take the name Miner</Description><Status>finished</Status></Item><Item><Number>2</Number><Name>TXPool names</Name><Description>The TX pool collection, form and view use TXPool</Description><Status>finished</Status></Item><Item><Number>3</Number><Name>Machinery names</Name><Description>MiningView's converter panel, geometries and centers use TXPool and Miner</Description><Status>finished</Status></Item></Items></Implementation></Step></Steps></Plan>

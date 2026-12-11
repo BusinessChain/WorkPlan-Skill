@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Open the Bitcoin Withdrawal in an Overlay</Name><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Description># Problem
+
+In the miner panel of BTokenGUI/Views/ChainView.axaml, the toggle button "Withdraw bitcoin" expands the withdrawal form with the Bitcoin address, the value and the fee inline in the panel, and the button "Send" of the form calls WithdrawBitcoin of BTokenGUI/Models/Miner.cs. After pressing "Withdraw bitcoin", the operator has nothing else to do than complete that form, but the rest of the view stays usable around it.
+
+When the operator sends the form with an invalid input, the node's RPC server answers with an error message that does not say which input caused it. With an empty Bitcoin address, the node even answers with the message of a NullReferenceException that Base58CheckToBinary throws.
+
+CreateTXWithdrawal of AnchorerBitcoin accepts a negative fee. It then builds a Bitcoin transaction whose outputs exceed its inputs, which the Bitcoin network rejects, while the GUI shows its hash as sent and the spent outputs stay reserved until a restart.
+
+# Overlay
+
+The button "Withdraw bitcoin" opens the withdrawal form as an overlay in front of the main view, which dims the rest of the view, the same way on Desktop and Android, because Avalonia on Android has no separate windows. The overlay holds the fields for the Bitcoin address, the value and the fee in satoshis, a button "Send", which sends the withdrawal and closes the overlay after a successful send, and a button "Cancel", which closes it without sending. The toggle button and the inline form leave the miner panel; the panel keeps a plain button "Withdraw bitcoin" and the line StateWithdrawalLast, which shows the hash of the sent withdrawal.
+
+# Faulty parameters in RPC errors
+
+As a standard for every RPC request in BTokenCore/RPCServer.cs, an error that an input of the request causes names the faulty parameters in the error's field "data", so that the caller knows which of its input fields cause the problem. An error that no input causes, such as a bug in the node, names no parameter and carries only its message. An empty or missing parameter counts as faulty like any other invalid value of that parameter.
+
+# Negative fee
+
+SendTX of AnchorerBitcoin, which both CreateTXWithdrawal and TryCreateTXAnchor call, throws before it sends a transaction whose outputs exceed its inputs, so that one check covers every Bitcoin transaction of the anchorer. SendTX knows no RPC parameter, so its error names no parameter: the form shows its message, and the field for the fee gets no red glow.
+
+# Validation in the GUI
+
+The node's API is the authority over the inputs. The GUI relies on the parameters that the RPC error names and validates an input itself only where the check is basic and the operator feels a difference, such as a quicker answer. Where the operator feels no difference and the request costs the node little, the GUI lets the node's API throw. The GUI never replicates a check whose logic belongs to the node, such as decoding the Bitcoin address with Base58CheckToBinary of BTokenSigner, because the GUI would then silently diverge when the node switches to another decoder.
+
+# Errors in the form
+
+When the node rejects a withdrawal, the overlay stays open and shows the error message inside the form, and every field whose parameter the RPC error names gets a red glow. An invalid or empty Bitcoin address marks the field for the Bitcoin address. Funds that do not cover the value plus the fee mark the fields for the value and the fee together, because neither alone is the cause.</Description><Subplans><Subplan><Number>4</Number><Name>Mark Fields</Name><Description>Overlay shows errors and marks faulty fields</Description><Implementation><Name>Mark Fields</Name><Solution># Parameters of an RPC error in the GUI
+
+SendRequest of BTokenGUI/ViewModels/MainViewModel.cs today throws an InvalidOperationException with the message of the RPC error and drops the field "data" that RPCServer of BTokenCore sends for a ProtocolException with parameters, as { "parameters": [ ... ] }.
+
+A new class RPCException in BTokenGUI/ViewModels/RPCException.cs derives from InvalidOperationException and holds the public readonly field Parameters, the list of parameter names from "data", which is empty when the error carries no "data". SendRequest throws it instead of the InvalidOperationException. Deriving from InvalidOperationException keeps every existing catch valid, such as those in BTokenGUI/Models/Wallet.cs, in Miner and in WithdrawBitcoin. Its cost is one small class; its benefit is a typed list of the faulty parameters for the one consumer, instead of reading them from Exception.Data.
+
+# Errors of the withdrawal in Miner
+
+Miner in BTokenGUI/Models/Miner.cs implements INotifyDataErrorInfo, which the compiled bindings of Avalonia pick up for TextBox.Text, so that the Fluent theme draws a red border around a TextBox whose bound property has an error, without any style in App.axaml. Miner holds a dictionary from property name to error message, answers GetErrors with the entry of the asked property, HasErrors with whether the dictionary holds any entry, and raises ErrorsChanged for every property whose entry it adds or removes. HasErrors is a property with a block-bodied getter, because INotifyDataErrorInfo requires a property.
+
+Miner gets the observable property ErrorWithdrawal, the message of the last rejected withdrawal, null while there is none.
+
+Miner gets the method MarkErrorsWithdrawal, which takes the message and the list of parameter names, sets ErrorWithdrawal to the message and adds the message as the error of every property that belongs to a named parameter, through a static map from parameter name to property name: "address" to AddressWithdrawal, "value" to ValueWithdrawal and "fee" to FeeWithdrawal. A parameter without an entry in the map marks no field. Miner gets the method ClearErrorsWithdrawal, which sets ErrorWithdrawal to null and removes all property errors.
+
+# Flow in MainViewModel
+
+OpenWithdrawal calls ClearErrorsWithdrawal on the miner before it sets MinerWithdrawal, so that the overlay opens without marks from an earlier attempt. WithdrawBitcoin calls ClearErrorsWithdrawal on the miner before it sends the request. On success it sets StateWithdrawalLast as today and closes the overlay. On an RPCException it calls MarkErrorsWithdrawal with the message and Parameters. On an HttpRequestException or TaskCanceledException, when the node cannot be reached, it calls MarkErrorsWithdrawal with the message and no parameter. StateWithdrawalLast no longer receives error messages and shows only the hash of the sent withdrawal.
+
+# WithdrawalView
+
+Inside the form, beneath the Grid with the three fields and above the buttons, WithdrawalView in BTokenGUI/Views/WithdrawalView.axaml shows ErrorWithdrawal of MinerWithdrawal in a wrapping SelectableTextBlock with a red foreground from the theme, visible only while ErrorWithdrawal is not null through ObjectConverters.IsNotNull. The TextBoxes need no change, because their existing bindings carry the errors of INotifyDataErrorInfo.
+
+A marked field stays red until the next send or the next opening of the overlay, also while the operator edits it.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Field Marking</Name><Description>Overlay shows error and marks named fields</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>3</Number><Name>Reject Overspending</Name><Description>SendTX rejects transactions whose outputs exceed inputs</Description><Implementation><Name>Reject Overspending</Name><Solution># Check in SendTX
+
+SendTX of BTokenCore/Bitcoin/AnchorerBitcoin.cs today serializes and signs the transaction, then sets tX.Fee to the value of the spent outputs minus GetValueOutputs of the transaction, and then passes TXRaw to SendTX of the network. It checks nowhere that the fee is not negative.
+
+SendTX computes tX.Fee first, before Serialize, because the fee depends only on the spent outputs and the outputs of the transaction, and Serialize of TXBitcoin does not touch Fee. When tX.Fee is negative, SendTX throws a ProtocolException that says by how many satoshis the outputs of the transaction exceed its inputs, and names no parameter, because SendTX knows no RPC parameter. Only then does it serialize, sign and send the transaction. Checking before Serialize also saves the signing of a transaction that is never sent.
+
+# Effect on the callers
+
+In CreateTXWithdrawal, a negative fee lets the check of the free funds against the value plus the fee pass and produces a change output that exceeds what remains of the spent outputs, so the transaction's outputs exceed its inputs. The ProtocolException of SendTX then stops the withdrawal before Network.SendTX and before the spent outputs enter IDsOutputWithdrawn, so no output stays reserved, and RPCServer answers the request "withdrawBitcoin" with the message and without the field "data".
+
+TryCreateTXAnchor also calls SendTX, but its fee comes from FeeAnchor of the miner, which never drops below GetFeeAnchorMin, and the anchor's change outputs are computed from what remains after the fee, so the check never fires on this path.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Overspending Check</Name><Description>SendTX throws when outputs exceed inputs</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>2</Number><Name>Name Parameters</Name><Description>Every RPC error names its faulty parameters</Description><Implementation><Name>Name Parameters</Name><Solution># Exception that names parameters
+
+ProtocolException in BTokenCore/ProtocolException.cs carries the names of the faulty parameters itself, so that no separate exception class exists. It gets the public readonly field Parameters, a list of the names of the faulty parameters, which is empty unless a thrower names parameters. Its constructor ProtocolException(string message) becomes ProtocolException(string message, params string[] parameters), so that every existing thrower keeps compiling and names no parameter; the constructors without arguments and with an inner exception stay and leave Parameters empty.
+
+Naming parameters in ProtocolException does not disturb the catches of ProtocolException in Miner, PoolTXBToken, SynchronizerAccounts, TXMessageBToken and Blockchain, because none of the throwers that name parameters runs on a path from a peer.
+
+A ProtocolException names the RPC parameters of the request, such as "address", "value", "fee" or "budget". Where a method below RPCServer names them, its own parameter carries the same name as the RPC parameter, as value and fee of CreateTXWithdrawal; where the names differ, RPCServer maps the error.
+
+The class ParameterException in BTokenCore/ParameterException.cs, which the first staging of the items introduced, is removed, and each of its uses becomes a ProtocolException with the same message and parameters.
+
+# Error response
+
+In Respond of BTokenCore/RPCServer.cs, the catch of Exception keeps the code -32000 and the message, and when the exception is a ProtocolException whose Parameters is not empty it adds to the error the field "data" with the object { "parameters": [ ... ] } holding the names from Parameters. Every other exception, such as the unknown method or a bug in the node, names no parameter. The GUI ignores "data" until the step that marks the fields, and its catches of InvalidOperationException, as in BTokenGUI/Models/Wallet.cs, stay valid because the error keeps its form.
+
+# Item Parameter Readers
+
+Today Respond reads every parameter with parameters.GetProperty(name) followed by GetString, GetInt64, GetInt32, EnumerateArray, Convert.FromHexString or Base58CheckToBinary. A missing parameter throws KeyNotFoundException, a missing "params" or a wrong JSON type throws InvalidOperationException, and a malformed hex string or address throws FormatException, and a JSON null address reaches Base58CheckToBinary and throws a NullReferenceException. None of them names the parameter.
+
+RPCServer has the private static method ReadParameter(name, read), which runs read and turns KeyNotFoundException, InvalidOperationException and FormatException into a ProtocolException with the original message and that name. On it build the reader methods, one per kind of parameter: ReadInt64, ReadInt32, ReadString, ReadStrings, ReadBytesHex and ReadIDAccount, the last decoding a Base58Check address through Base58CheckToBinary. ReadString, ReadBytesHex and ReadIDAccount treat null and empty as faulty, and ReadStrings treats a null or empty entry as faulty, each throwing a ProtocolException with a message that the parameter is empty, before any decoding runs.
+
+Every case of the switch in Respond reads its parameters through these readers instead of GetProperty, so that all requests follow the standard. ReadIDAccount replaces the calls of Base58CheckToBinary in CreateTXBTokenUnsigned, WithdrawRevenueMiner, WithdrawBitcoin, GetAccount, GetTXsAccount and GetBalanceAccount of RPCServer, which take the account ID instead of the address string. The parameters inside the array "outputs" of the request "createTXBTokenUnsigned" are named with their index, as "outputs[0].address" and "outputs[0].value", through the prefix argument of ReadInt64, ReadString and ReadIDAccount.
+
+# Item Domain Errors
+
+The checks behind RPCServer that reject an input throw a ProtocolException that names the rejected parameters, with their current message.
+
+In StartMining of BTokenCore/BToken/Miner.cs, the ProtocolException for a budget below GetFeeAnchorMin names the parameter "budget".
+
+In CreateTXWithdrawal of BTokenCore/Bitcoin/AnchorerBitcoin.cs, the ProtocolException for a value below VALUE_DUST_P2PKH names the parameter "value", and the ProtocolException for free funds that do not reach the value plus the fee names the parameters "value" and "fee". No other caller of CreateTXWithdrawal exists and no test in BTokenCore-Testbench calls it.
+
+In CreateTXBTokenUnsigned of BTokenCore/BToken/BlockchainBToken.cs, the exception for an account of the key that does not exist, originally an InvalidOperationException, becomes a ProtocolException that names the parameter "keyPublic". Its other caller, CreateTXsRevenue of Miner, passes only keys with a balance, whose accounts exist, so it never meets this error.
+
+In SubmitTXBTokenSigned of RPCServer, a ProtocolException from SendTX of NetworkBToken, which parses, verifies and pools the transaction, is rethrown as a ProtocolException with its message that names the parameters "tXUnsigned" and "signature", because the transaction consists of nothing else and the node cannot tell which of the two caused it.
+
+In ImportKeysMiner of RPCServer, the FormatException that the BigInteger of BouncyCastle in GetKeyPublic of Crypto throws when AddKeys of Wallet decodes an invalid private key becomes a ProtocolException that names the parameter "bitcoin" for the call on the wallet of AnchorerBitcoin and "bToken" for the call on the wallet of MinerBToken. One loop over both wallets with their keys and parameter names does this, so that the catch exists once.</Solution><ImplementerItem>2</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Parameter Readers</Name><Description>RPC readers name missing or malformed parameters</Description><Committed>true</Committed><Status></Status></Item><Item><Number>2</Number><Name>Domain Errors</Name><Description>Node checks name the parameters they reject</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan><Subplan><Number>1</Number><Name>Overlay Withdrawal</Name><Description>Move withdrawal form into a dimming overlay</Description><Implementation><Name>Overlay Withdrawal</Name><Solution># State of the overlay
+
+MainViewModel gets the observable property MinerWithdrawal of type Blockchain.Miner, which holds the miner whose withdrawal the overlay shows and is null while the overlay is closed. It replaces the property IsWithdrawalOpen of Miner, which is removed. MainViewModel gets the relay command OpenWithdrawal with the miner as parameter, which sets MinerWithdrawal, and the relay command CancelWithdrawal, which sets MinerWithdrawal to null.
+
+The relay command WithdrawBitcoin moves from Miner into MainViewModel, because closing the overlay after a successful send changes MinerWithdrawal. It sends the request "withdrawBitcoin" with AddressWithdrawal, ValueWithdrawal and FeeWithdrawal of MinerWithdrawal, writes the sent hash or the exception message into StateWithdrawalLast of MinerWithdrawal as today, and sets MinerWithdrawal to null only after a successful send. The properties AddressWithdrawal, ValueWithdrawal, FeeWithdrawal and StateWithdrawalLast stay on Miner, so each miner keeps its own inputs and its last state.
+
+# The view WithdrawalView
+
+A new UserControl BTokenGUI/Views/WithdrawalView.axaml with code-behind holds the overlay once, so that MainWindow and MainViewMobile both use it instead of each defining the overlay. Its x:DataType is MainViewModel. Its root Grid is visible only while MinerWithdrawal is not null, through ObjectConverters.IsNotNull. The Grid holds a Border with a translucent black background over the whole area, which dims the view behind and takes the pointer input so that the view behind is unusable, and in front of it a centered Border with the class Panel, an opaque background from the theme, a maximum width that fits Android and a margin.
+
+The panel holds the Grid with the three labelled TextBoxes for the Bitcoin address, the value in satoshis and the fee in satoshis, moved from ChainView, with DataContext bound to MinerWithdrawal and x:DataType Blockchain+Miner, and beneath it a horizontal StackPanel with the button "Send", bound to WithdrawBitcoinCommand, and the button "Cancel", bound to CancelWithdrawalCommand, both in the context of MainViewModel.
+
+# Placement in the main views
+
+MainWindow wraps its column Grid in an outer Grid and adds WithdrawalView as the last child, so that the overlay covers all four columns. MainViewMobile does the same around its TabControl, so that the overlay also covers the tab strip.
+
+# Miner panel in ChainView
+
+The ToggleButton "Withdraw bitcoin" and the inline StackPanel with the form leave the miner panel. In their place a plain Button "Withdraw bitcoin" binds its Command to OpenWithdrawalCommand of MainViewModel through the DataContext of the enclosing ChainView, with a cast to MainViewModel for the compiled binding, and its CommandParameter to the miner of the template. The line StateWithdrawalLast stays where it is.</Solution><ImplementerItem>1</ImplementerItem><Staged>false</Staged><Items><Item><Number>1</Number><Name>Withdrawal Overlay</Name><Description>Open withdrawal form as a dimming overlay</Description><Committed>true</Committed><Status></Status></Item></Items></Implementation></Subplan></Subplans></Plan>
