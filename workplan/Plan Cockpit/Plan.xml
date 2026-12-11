@@ -1,1 +1,8 @@
-<?xml version="1.0" encoding="utf-8"?><Plan><Name></Name><Description></Description><Repository></Repository><Steps><Step><Number>1</Number><Name></Name><Description></Description><Committed>false</Committed></Step></Steps></Plan>
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Show TXs Sent to BToken Peers</Name><Description># Goal
+BTokenGUI shows our own TXs going out to BToken peers as core sends them: to specific peers, each at its own time.
+
+# Reporting the send
+Core reports on the Bitcoin side which peers received each TX it sent, in TXsSent of NetworkBitcoin, delivered by getSnapshotState as tXsSentBitcoin, but reports nothing of the kind on the BToken side. NetworkBToken gets the same record of the TXs it sends and the peers that received them, and getSnapshotState delivers it.
+
+# Showing the send
+BTokenGUI shows a BToken TX send as it shows a Bitcoin TX send since the plan "Charge the Nozzles": the nozzle of each BToken peer about to receive the TX charges in the TX's color, and then its pulse goes out on the beam.</Description><Repository>C:\Users\reto\source\repos\BTokenCore;C:\Users\reto\source\repos\BTokenGUI</Repository><Steps><Step><Number>1</Number><Name></Name><Description></Description><Committed>false</Committed></Step></Steps></Plan>
