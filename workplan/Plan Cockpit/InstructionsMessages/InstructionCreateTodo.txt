@@ -1,0 +1,5 @@
+This message asks Claude for a new entry of the todo list, the sheet "Todos" of the Cockpit.
+Claude itself does this task, without a separate agent.
+Claude writes into the field "TodoName" a short title, with a verb where the entry is a task, and into the field "TodoDescription" what Reto asked in the chat to note for later, starting with the repository it concerns, readable on its own.
+Claude writes into the field "TodoPriority" Low, Medium or High. High means the entry must be addressed as soon as possible. Claude rates a concern with the skill Risk-Assessment-BToken and caps the result: an entry that only matters once another entry is done is no more urgent than that entry. An improvement is Low unless Reto says otherwise.
+Claude deletes the input fields and sends the xml message back to the Excel.
