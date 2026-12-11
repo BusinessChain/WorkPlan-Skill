@@ -1,1 +1,32 @@
-<?xml version="1.0" encoding="utf-8"?><Plan><Name></Name><Description></Description><Repository></Repository><Steps><Step><Number>1</Number><Name></Name><Description></Description><Committed>false</Committed></Step></Steps></Plan>
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Explain the Miner</Name><Description># Goal
+BTokenGUI tells the miner-user what their miner does and why, and lets them restart it without error.
+
+# Why the miner is idle or stopped
+While BTokenGUI shows the miner as running, core skips a mining round without a word when the Bitcoin chain is not at its header tip, no Bitcoin peer is connected, the accounts are not at the tip, no coinbase account can be found, creating the next block fails, or the funds tank cannot pay an anchor. When an action throws, core stops mining, and withdrawing Bitcoin stops it too; BTokenGUI only sees the miner stop. Core reports the reason why its last round mined nothing and why mining stopped.
+
+The miner form, which opens when the user clicks the miner, shows the reason in text. In the machine, the miner pulses an SOS glow, so that the user knows to open the form: orange while core skips rounds for a passing cause, such as the Bitcoin chain not being at its tip, and red once mining has stopped or needs the user to act, such as when the funds tank cannot pay an anchor.
+
+# The current anchor fee
+Core adapts the anchor fee: it rises after missed anchors and while an unsent anchor is pending, and decays otherwise. Core already delivers it as feeAnchor in the miner's snapshot, but BTokenGUI never reads it. The miner form shows it.
+
+# What the budget buys
+The miner form shows the budget only as sats per day. It also shows what the budget buys at the current anchor fee, such as the expected anchors per day and how long the funds tank lasts.
+
+# The extended public key after a restart
+After BTokenGUI restarts, the miner form's extended public key is empty, because only the budget is restored, so pressing Start fails. The form shows the extended public key the miner currently mines with.
+
+Entering a different extended public key makes the miner derive new coinbase accounts and start its revenue tank empty. The coins on the old accounts stay with the holder of the old private key, and no key is deleted, so the form gives no warning.
+
+# A mined block whose anchor can no longer confirm
+Once the LockTime of its anchor lies the Bitcoin reorg margin below the Bitcoin tip, core deletes our mined block from the blocks awaiting their anchor without reporting a transition, and BTokenGUI drops it from the canister without animation. Core reports the deletion, and BTokenGUI lets the block explode in the canister, as it lets a discarded chip explode.</Description><Repository>C:\Users\reto\source\repos\BTokenCore;C:\Users\reto\source\repos\BTokenGUI</Repository><Steps><Step><Number>1</Number><Name>Report Miner</Name><Description>Core reports why mining idles or stops, and pruned blocks.</Description><Committed>true</Committed><Implementation><Name>Report Miner</Name><Repository>C:\Users\reto\source\repos\BTokenCore</Repository><Solution># Where the miner idles, stops and prunes
+Miner.MineBlock returns without mining when BlockchainParent.IsBlockTipAtHeaderTip is false, NetworkParent.IsPeerConnected is false, Synchronizer.IsAccountsAtTip is false, no coinbase account is found, or CreateBlockNext throws a ProtocolException, and the round anchors nothing when AnchorerParent.TryCreateTXAnchor returns false, which AnchorerBitcoin does when the funds tank's free outputs cannot pay the anchor. RunTimer stops mining when its action throws, and RPCServer.WithdrawBitcoin stops it before a withdrawal. Miner.GetSnapshotState delivers isMining, budget and feeAnchor, but neither a reason, nor KeyPublicExtended, nor the cost of an anchor, AnchorerParent.GetCostAnchor(FeeAnchor), which sets the mean delay between rounds in RunTimer.
+Miner.PruneBlocksMinedAwaitingAnchor, called from BlockchainBToken on each Bitcoin block, deletes our mined blocks whose LockTime of the anchor lies BITCOIN_REORG_MARGIN below the Bitcoin tip, together with their unsent anchors, and records no transition.
+
+# Item "Report Reasons"
+Miner gets the fields ReasonIdle and ReasonStop, strings that name a reason by a code constant.
+MineBlock sets ReasonIdle at each return without anchors: "bitcoinBehind", "bitcoinNoPeer", "accountsBehind", "coinbaseAccountMissing", "blockCreationFailed" and "fundsInsufficient", and sets it to null once a round sends an anchor.
+StopMining takes the reason as parameter and sets ReasonStop: RunTimer passes "error" together with the exception's message, WithdrawBitcoin passes "withdrawal", and the RPC stopMining passes null, since the user stopped it. StartMining sets both to null.
+GetSnapshotState adds "reasonIdle", "reasonStop", "keyPublicExtended" and "costAnchor", the last as AnchorerParent.GetCostAnchor(FeeAnchor).
+
+# Item "Report Pruning"
+RecordTransitions gets the kind KIND_BLOCK_MINED_PRUNED, "blockMinedPruned". PruneBlocksMinedAwaitingAnchor adds this transition through Blockchain.Transitions.Add with the hashes of the pruned blocks, when it prunes any, before deleting them.</Solution><Items><Item><Number>1</Number><Name>Report Reasons</Name><Description>The miner snapshot reports idle and stop reasons, key, cost.</Description><Status>finished</Status></Item><Item><Number>2</Number><Name>Report Pruning</Name><Description>Core records a transition for each pruned mined block.</Description><Status>finished</Status></Item></Items></Implementation></Step></Steps></Plan>
