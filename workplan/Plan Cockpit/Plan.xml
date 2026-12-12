@@ -1,1 +1,11 @@
-<?xml version="1.0" encoding="utf-8"?><Plan><Name></Name><Description></Description><Repository></Repository><Steps><Step><Number>1</Number><Name></Name><Description></Description><Committed>false</Committed></Step></Steps></Plan>
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Make the BToken Tank the Wallet</Name><Description># Goal
+The blue tank TankBToken in the machine becomes the user's BToken wallet, so that paying becomes part of the machine and the user can spend the mining revenue.
+
+# Today
+The wallet is only the text form WalletView in the right column of MainWindow. A payment spends only from the wallet's main Address, signed with the wallet's main key, and its chip appears in the TX pool without a flight. TankBToken shows only the balances of the miner's coinbase accounts, which the miner derives from the wallet's extended public key. The wallet derives their private keys in KeysPrivateChild but never spends with them, so the mining revenue cannot be spent.
+
+# Change
+TankBToken holds all accounts of the wallet's key: the main Address and the coinbase accounts derived from it. Its level shows their total balance. Clicking TankBToken opens the wallet's form, which takes over what WalletView offers today, and WalletView leaves the right column. The wallet can pay from every account it holds, signing in the GUI as today, since the node holds no private key of these accounts. A payment's chip flies from TankBToken into the TX pool.
+
+# Look
+The key card above TankBToken connects to TankBToken exactly as the Bitcoin Anchorer's key card connects to the Bitcoin Anchorer: the same reel at the card's bracket, the same cable and the same coupling on top of the tank.</Description><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Steps><Step><Number>1</Number><Name></Name><Description></Description><Committed>false</Committed></Step></Steps></Plan>
