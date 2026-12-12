@@ -6,13 +6,17 @@ Every chain anchored into Bitcoin follows Bitcoin's block height as a common clo
 
 The secret holder locks first. The counterparty then locks under the same hash, with a refund at an earlier Bitcoin block height than the secret holder's lock. The secret holder claims the counterparty's lock and thereby reveals the secret, which lets the counterparty claim the secret holder's lock.
 
+The handshake uses the same hash on both chains and accepts that this hash links the two sides of a swap, instead of hiding the secret in adaptor signatures.
+
 # Safety margins
 The two refund heights lie a few dozen Bitcoin blocks apart. Otherwise whoever wins every BToken slot between them could censor the counterparty's claim until the secret holder's refund.
 
 The wallet refuses to claim from a few Bitcoin blocks before the counterparty's refund height on. A late claim races the counterparty's refund and, if the refund wins, has still revealed the secret, so the counterparty takes both sides.
 
 # New output type
-BToken gets a new output type for the handshake, as it got the anchor output TXOutputTokenAnchor: an output locked by a hash and by a Bitcoin block height. Today a BToken TX accepts only P2PKH and anchor outputs, so the new output type is a consensus rule.
+BToken gets a new output type for the handshake, as it got the anchor output TXOutputTokenAnchor: the lock. Today a BToken TX accepts only P2PKH and anchor outputs, so the lock is a consensus rule. The lock takes the TX's output funds under protocol control and specifies the amount, the recipient, the hash of the secret, the Bitcoin block height from which its owner can take a refund, and the refund account.
 
 # GUI
-BTokenGUI shows the swap as a simple signal box, drafted in the simulation "Atomic Swap Signal Box": only the Bitcoin rail and the BToken rail remain, joined by a crossover track whose lamps light up at each swap step while both chains grow. The user throws the crossover's lever to lock the user's coins and to claim the counterparty's. The refund heights stand as signals ahead on the Bitcoin rail. The whole route shows when the swap is completed, and red signals show when the user must act.</Description><Repository>C:\Users\reto\source\repos\BTokenCore;C:\Users\reto\source\repos\BTokenGUI</Repository><Steps><Step><Number>1</Number><Name></Name><Description></Description><Committed>false</Committed></Step></Steps></Plan>
+BTokenGUI shows the swap as a simple signal box, drafted in the simulation "Atomic Swap Signal Box": the Bitcoin rail and the BToken rail, joined by a crossover track whose lamps light up at each swap step while both chains grow. The user throws the crossover's lever to lock the user's coins and to claim the counterparty's. The refund heights stand as signals ahead on the Bitcoin rail. The whole route shows when the swap is completed, and red signals show when the user must act.
+
+The lock TX travels from the user's BToken wallet, the blue BToken tank, into the BToken TX pool and from there into the block that includes it. The user's money, a chip, then flows out of that block into a locker, and from the locker on to the counterparty at the claim, or back to the user at the refund. The user can inspect the lock TX and its fields in the BToken TX pool view while the TX is pending, and the locked funds in the BToken wallet view for the whole swap, until the claim or the refund.</Description><Repository>C:\Users\reto\source\repos\BTokenCore;C:\Users\reto\source\repos\BTokenGUI</Repository><Steps><Step><Number>1</Number><Name></Name><Description></Description><Committed>false</Committed></Step></Steps></Plan>
