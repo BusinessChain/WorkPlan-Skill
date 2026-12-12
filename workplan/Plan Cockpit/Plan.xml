@@ -6,7 +6,7 @@ The Client flag IsClient goes. Instead, a network's constructor takes a flag tha
 
 Where a network allows inbound requests, they are enabled by default with one inbound box, an instance of ModuleInbound. The user can raise the number of inbound boxes; the minimum is one. All inbound boxes of a network share one listener on the network's port. When the user disables inbound requests, the node creates no ModuleInbound at its next start, so no inbound box exists in memory.
 
-A BToken network with inbound requests disabled relays only its own blocks and TXs, as a Client node does today.
+Every network with inbound requests disabled, the Bitcoin network included, relays only its own blocks and TXs, as a Client node does today.
 
 Both settings, enabling inbound requests and the number of inbound boxes, take effect after the next restart of the node.
 
@@ -14,7 +14,7 @@ Both settings, enabling inbound requests and the number of inbound boxes, take e
 Clicking a network box opens a form, as clicking the miner opens the miner's form. Every network has an outbound box. Its form shows the network's peers, with the details NetworksView shows today, and the checkbox "enable inbound requests", which the user can change only where the network allows inbound requests. The form of the inbound box sets the number of inbound boxes.
 
 # Machine
-The red display on the inbound box, today a fixed "Ã—1", shows the number of inbound boxes, and the machine draws only the first of them. A network with inbound requests disabled shows no inbound box.
+The red display on the inbound box, today a fixed "x1", shows the number of inbound boxes, and the machine draws only the first of them. A network with inbound requests disabled shows no inbound box.
 
 # Layout
 Without NetworksView the desktop window holds the panels NodeView, MiningView and WalletView, and Android loses its tab "Networks".</Description><Repository>C:\Users\reto\source\repos\BTokenCore;C:\Users\reto\source\repos\BTokenGUI</Repository><Steps><Step><Number>1</Number><Name></Name><Description></Description><Committed>false</Committed></Step></Steps></Plan>
