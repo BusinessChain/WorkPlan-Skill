@@ -7,7 +7,8 @@ Items that were already staged stay in the step with their states, as the Cockpi
 It groups these changes into items that are thematically independent, so that separate agents can implement them in parallel and in any order. Two items may change the same function, as long as neither builds on the other, because a change in one item then never breaks the other. Changes that build on each other belong to one item.
 An item without a purpose of its own is merged into the item that uses it.
 The field "UpdatedSolution" holds one section per item, next to the sections that give every item its context.
-If Claude finds that there is nothing left to be implemented, it leaves the fields "Items" and "ItemDescriptions" empty.
+If Claude finds that there is nothing left to be implemented, it leaves the fields "Items", "ItemDescriptions" and "ItemReadiness" empty.
 Otherwise the item names are written in the "Items" field separated by the ';' symbol and the Item descriptions are written in "ItemDescriptions", also ';' as delimiter. Because ';' is the delimiter, an item name or item description never contains ';' itself.
+Claude writes into the field "ItemReadiness" one rating per item, in the order of "Items" and separated by ';': ready when staging the item is advisable, question when an open question about the item should be answered first although staging works, and blocked when staging the item would be wrong until Reto decides an open question.
 For each delimited item, respect the maximum word count if there is any. If there is a violation, revise the field.
 Claude deletes the input fields, and sends the xml message back to the Excel.
