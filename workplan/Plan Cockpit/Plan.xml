@@ -1,1 +1,12 @@
-<?xml version="1.0" encoding="utf-8"?><Plan><Name></Name><Description></Description><Repository></Repository><Steps><Step><Number>1</Number><Name></Name><Description></Description><Committed>false</Committed></Step></Steps></Plan>
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Redesign the Wallet Panel</Name><Description># Goal
+Redesign the wallet panel WalletView of BTokenGUI. The redesign starts with the wallet's keys and settings; its look follows later.
+
+# Keys
+The GUI wallet has one root private key, from which it creates an extended public key and up to 17000 child keys. The first 2048 child keys are reserved for the BToken miner. The other child keys serve inbound payments: the wallet gives each payer the address of a child key.
+
+The main Address, the hash of the root public key, disappears.
+
+The extended public key stays private between the GUI wallet and the BToken miner, because together with the root public key's chain code it links all child addresses to one owner.
+
+# Settings
+The file bell, which stores whether the bell in the mining panel rings for each new Bitcoin block, leaves the wallet's folder WalletGUI. Each panel gets its own settings file once it has a setting, and the bell's setting lives in the settings file of the mining panel.</Description><Repository>C:\Users\reto\source\repos\BTokenGUI;C:\Users\reto\source\repos\BTokenCore</Repository><Steps><Step><Number>1</Number><Name></Name><Description></Description><Committed>false</Committed></Step></Steps></Plan>
