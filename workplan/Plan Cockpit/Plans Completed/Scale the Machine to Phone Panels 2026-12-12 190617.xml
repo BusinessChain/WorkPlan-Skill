@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Scale the Machine to Phone Panels</Name><Description># Goal
+Reto judges on the desktop by eye whether what is drawn in a panel fits a phone. Since NetworksView went, the desktop window shows three panels, NodeView, MiningView and WalletView, which share the window's width and no longer look like phones. The machine in MiningView is drawn at a fixed size and does not scale with its panel. After this plan, every panel of the desktop window has the proportions of a typical smartphone screen in portrait, and the machine scales with its panel, so that whatever fits a panel on the desktop fits every phone, whose widths range from about 360 to 430 pixels.
+
+# Panels
+The desktop window sizes each of its three panels from the window's height with a phone's portrait proportions, so that they stand side by side like three phones. The window's existing zoom and scrolling keep working.
+
+# Machine
+The machine scales uniformly with its panel, on the desktop and on Android, where the panel is the phone screen, filling the panel without cropping. The flight animations, which compute their routes from the positions of the machine's parts, still start and land exactly on those parts at every scale, and the transparent buttons that open the forms still match the shapes of their parts.
+
+# Other panels
+NodeView and WalletView only take the phone proportions; their content is not redesigned in this plan.</Description><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Steps><Step><Number>2</Number><Name>Scale Machine</Name><Description>Scale the machine uniformly with its panel, flights included.</Description><Committed>true</Committed><Implementation><Name>Scale Machine</Name><Repository></Repository><Solution># Scope
+This step changes MiningView in BTokenGUI. The previous step gave every desktop panel a phone's portrait proportions, 9 by 19.5; until this step the machine keeps its fixed size and is clipped inside its panel. On Android, MainViewMobile shows MiningView in its tab "Mining", so the same change scales the machine to the phone screen there.
+
+# Item Scale machine
+## Today
+In MiningView.axaml the Border of class Panel holds a Panel with a ScrollViewer, whose VerticalScrollBarVisibility is Hidden, around the Panel PanelMachine, and beside the ScrollViewer the bell's Panel in the top right corner. PanelMachine holds the machine's StackPanel with Margin "20,0,41,91.5294" and VerticalAlignment Center, then CanvasFront, the ItemsControl ItemsFlights and the Canvases above them. Parts that stretch to the available width, such as the rails with PanelBlocks, which places blocks by its own width, lay out by the width the panel gives them.
+
+## Change
+The ScrollViewer becomes a Viewbox with Stretch Uniform around PanelMachine, so the machine scales uniformly to fill its panel without cropping and needs no scrolling. PanelMachine gets a fixed design width, so that its stretching parts lay out the same at every scale: the width the machine has today in a panel as wide as a phone of 393 pixels, measured once and set as a constant on PanelMachine. Its height stays natural. The bell's Panel stays outside the Viewbox, as an overlay in the panel's corner. The binding IsVisible="{Binding IsMachineVisible}" moves from the ScrollViewer to the Viewbox.
+
+## Flights and hit testing
+The flight routes are computed with TranslatePoint, TransformToVisual, FindCenter and FindBorder relative to ItemsFlights or PanelMachine, all of which lie inside the Viewbox, so the Viewbox's scale cancels out of them; check every such computation in MiningView.axaml.cs for a reference outside PanelMachine, such as the window or the MiningView itself, and convert it if one exists. ReportMachineLaidOut tests PanelMachine.Bounds.Width, which stays valid. The transparent Buttons over the miner, the TX pool, the canisters and the network boxes lie inside PanelMachine, so their hit testing scales with their shapes.
+
+## Verification
+Per BTokenGUI's CLAUDE.md, start the real MainWindow headlessly and render it at 1920 by 1040 and at 1000 by 1040, and render MainViewMobile at 393 by 852 and 360 by 780, and look at every render: the whole machine shows in each panel, uncropped. Check at least one flight route, such as a payment neutron from TankBToken through tubePayment, at two different scales by comparing its computed start and end with the centres of its parts in ItemsFlights' coordinates, and hit-test one transparent Button at two scales.</Solution><Items><Item><Number>1</Number><Name>Scale machine</Name><Description>Wrap the machine in a uniform Viewbox with fixed design width.</Description><Status>finished</Status><Readiness>ready</Readiness></Item></Items></Implementation></Step><Step><Number>1</Number><Name>Phone Panels</Name><Description>Give the desktop panels a phone screen's portrait proportions.</Description><Committed>true</Committed><Implementation><Name>Phone Panels</Name><Repository></Repository><Solution># Scope
+This step changes only the desktop window's layout in BTokenGUI. The machine inside MiningView still keeps its fixed size here; the next step makes it scale with its panel. MainViewMobile is untouched, since on Android the panel is the phone screen.
+
+# Item Phone panels
+## Today
+MainWindow.axaml holds a ScrollViewer ScrollZoom around a LayoutTransformControl LayoutZoom, whose ScaleTransform MainWindow.Zoom changes with Ctrl and the mouse wheel. Inside it a Grid sized to the window's ClientSize holds an inner Grid with ColumnDefinitions "7*,7*,6*" for NodeView, MiningView and WalletView, followed by the overlay forms, which span the whole window.
+
+## Change
+The inner Grid becomes a horizontal StackPanel, centred horizontally and vertically, holding NodeView, MiningView and WalletView in that order. Each of the three panels gets the same Width and Height, computed from the window's ClientSize so that the panel has the portrait proportions of a typical smartphone, 9 wide by 19.5 high, and three panels fit side by side: the panel height is the smaller of the client height and three ninths of 19.5 times the client width divided by three, that is min(height, width / 3 * 19.5 / 9), and the panel width is that height times 9 / 19.5. Two static FuncValueConverter instances in MainWindow.axaml.cs, of the kind ConverterDiffer is in NetworkView.axaml.cs, turn ClientSize into the panel width and the panel height, and each panel binds its Width and Height to $parent[Window].ClientSize through them. So a wide window shows three full-height phones with empty space beside them, and a narrow window shows three smaller phones with space above and below. The outer Grid, the overlay forms, ScrollZoom and LayoutZoom stay as they are, so zooming keeps working.
+
+## Verification
+Per BTokenGUI's CLAUDE.md, start the real MainWindow headlessly and render it at a wide window, such as 1920 by 1040, and at a narrow window, such as 1000 by 1040, and look at both renders before reporting. MiningView's machine may overflow or leave space in its panel until the next step.</Solution><Items><Item><Number>1</Number><Name>Phone panels</Name><Description>Size the three desktop panels as phones side by side.</Description><Status>finished</Status><Readiness>ready</Readiness></Item></Items></Implementation></Step></Steps></Plan>
