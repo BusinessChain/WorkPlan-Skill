@@ -1,12 +1,57 @@
 <?xml version="1.0" encoding="utf-8"?><Plan><Name>Redesign the Wallet Panel</Name><Description># Goal
-Redesign the wallet panel WalletView of BTokenGUI. The redesign starts with the wallet's keys and settings; its look follows later.
+Redesign the wallet panel WalletView of BTokenGUI. The redesign covers the wallet's keys, payments, content and settings, and the panel's look emerges from these decisions.
 
 # Keys
-The GUI wallet has one root private key, from which it creates an extended public key and up to 17000 child keys. The first 2048 child keys are reserved for the BToken miner. The other child keys serve inbound payments: the wallet gives each payer the address of a child key.
+The GUI wallet has one root private key, from which it creates an extended public key and up to 17000 child keys. The first 2048 child keys are reserved for the BToken miner. The other child keys serve inbound payments.
 
 The main Address, the hash of the root public key, disappears.
 
-The extended public key stays private between the GUI wallet and the BToken miner, because together with the root public key's chain code it links all child addresses to one owner.
+The extended public key stays private between the GUI wallet and the BToken miner, because it holds the root public key and the chain code, which together link all child addresses to one owner.
+
+# Payments
+The wallet implements an inbound payment: the wallet gives each payment its own child address, and every TX arriving at that address belongs to that payment, whose value is their sum. A child address may be reused, for instance for the same payer; the inbound payment then shows the payer's running total.
+
+A BToken TX keeps spending from a single account. For an outbound payment, the wallet picks the paying child accounts itself and composes the payment from several single-account TXs to the payee's address, so the user never chooses an account.
+
+# Miner
+The BToken miner always pays its coinbase rewards to the GUI wallet: it takes the GUI wallet's extended public key automatically, and the GUI offers no other destination. A user who wants the rewards elsewhere sends them on from the GUI wallet. Starting and stopping stay in the miner.
+
+In the machine, the extended public key travels through the hose of TankBToken, which stands for the connection between TankBToken and the BToken canister and also carries the coinbase payouts into TankBToken.
+
+# Wallet panel
+The wallet panel's main view shows figures across all child addresses, not per child address: the total wallet balance, split into confirmed and unconfirmed, the rent metrics, the payment builder, and the Backup and Import buttons. It shows neither the main Address nor the extended public key, so its Copy button disappears, and the miner form loses its key field.
+
+# Payment builder
+The payment builder helps the user build and perform payments from the payer's and from the payee's perspective. As payee, the user gets a fresh child address for an inbound payment, shown also as a QR code holding the child address and the amount.
+
+As payer, the user scans the payee's QR code on Android with Google's code scanner, through the NuGet package Xamarin.GooglePlayServices.Code.Scanner, which brings its own camera screen; phones without Google Play services cannot scan. On desktop the QR reader stays cold, and the user pastes the payee's address instead.
 
 # Settings
-The file bell, which stores whether the bell in the mining panel rings for each new Bitcoin block, leaves the wallet's folder WalletGUI. Each panel gets its own settings file once it has a setting, and the bell's setting lives in the settings file of the mining panel.</Description><Repository>C:\Users\reto\source\repos\BTokenGUI;C:\Users\reto\source\repos\BTokenCore</Repository><Steps><Step><Number>1</Number><Name></Name><Description></Description><Committed>false</Committed></Step></Steps></Plan>
+The file bell, which stores whether the bell in the mining panel rings for each new Bitcoin block, leaves the wallet's folder WalletGUI. Each panel gets its own settings file once it has a setting, and the bell's setting lives in the settings file of the mining panel.
+
+# Todos
+The plan's last step deletes the todo "Chip main Address" from the sheet "Todos", because the main Address disappears.</Description><Repository>C:\Users\reto\source\repos\BTokenGUI;C:\Users\reto\source\repos\BTokenCore</Repository><Steps><Step><Number>2</Number><Name>Hide Keys</Name><Description>Wallet drops main Address, miner takes its key automatically.</Description><Committed>true</Committed><Implementation><Name>Hide Keys</Name><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Solution># Context
+Step 1 removed the snapshot entry creditsMain from the BToken miner, and BTokenGUI still reads it, so the GUI fails until this step. This step removes what the user sees of the main Address and of the extended public key, and lets the BToken miner take the GUI wallet's extended public key automatically. The main Address's remaining internal roles in Wallet.cs, as the default payment source in SendPayment, in the account list of UpdateBalance and as the scanned address of ProcessTip, stay until the later payment steps replace them.
+
+# Drop creditsMain
+In Models\Blockchain.cs, the BToken branch that builds chipsSnapshot reads miner.GetProperty("creditsMain") and concatenates its credits to those of accountsRevenue. Remove that read and the concatenation, so the chips come only from the credits of accountsRevenue.
+
+# Wire miner key
+TankBToken stands for the GUI wallet, and its hose carries the wallet's extended public key to the BToken miner. So the key moves from Wallet to TankBToken:
+TankBToken in Models\Mining\Tank.cs gets the property KeyPublicExtended, a plain public string property in the style of its other public members.
+Wallet.SetKeyPrivate writes the encoded key into Tank.KeyPublicExtended instead of its own property, and the observable property Wallet.KeyPublicExtended disappears.
+Mining.ToggleMining sends TankBToken.KeyPublicExtended as keyPublicExtended of startMining.
+Mining loses the observable property KeyPublicExtended, the field KeyPublicExtendedNode with its assignment in Update and its use in OpenFormMiner, and the entry keyPublicExtended of PropertiesParameter.
+MinerView.axaml loses the row with the label "extended public key" and its TextBox; the Grid's RowDefinitions shrink by one row.
+WalletView.axaml loses the line showing Address and the Grid with the extended public key and its Copy button; WalletView.axaml.cs loses CopyKeyPublicExtended.</Solution><Items><Item><Number>1</Number><Name>Drop creditsMain</Name><Description>The BToken tank chips stop reading the main Address credits.</Description><Status>finished</Status><Readiness>ready</Readiness></Item><Item><Number>2</Number><Name>Wire miner key</Name><Description>Miner takes the wallet key automatically, panels hide both keys.</Description><Status>finished</Status><Readiness>ready</Readiness></Item></Items></Implementation></Step><Step><Number>1</Number><Name>Remove Main Address</Name><Description>The BToken miner no longer tracks the main Address.</Description><Committed>true</Committed><Implementation><Name>Remove Main Address</Name><Repository>C:\Users\reto\source\repos\BTokenCore</Repository><Solution># Context
+The class Miner of BTokenCore, in BToken\Miner.cs, tracks credits for two kinds of accounts: the coinbase accounts in IDsAccountCoinbase, derived from KeyPublicExtended, and the main Address in the field IDAccountMain, the hash of the public key inside KeyPublicExtended. Since the main Address disappears from the GUI wallet, the miner stops tracking it. The coinbase accounts stay tracked unchanged.
+
+# Remove IDAccountMain
+Remove the field IDAccountMain and every use of it in Miner.cs:
+The constructor no longer sets it from the stored KeyPublicExtended.
+IsAccountTracked returns only whether IDsAccountCoinbase contains the account.
+GetSnapshotState no longer returns the entry creditsMain.
+StartMining no longer sets it, but still decodes the new keyPublicExtended with Crypto.DecodeKeyPublicExtended inside the existing try block, so that a malformed key still raises the ProtocolException for ID_KEY_PUBLIC_EXTENDED.
+
+# Effect on BTokenGUI
+BTokenGUI reads the snapshot entry creditsMain with GetProperty in Models\Blockchain.cs, which throws when the entry is missing. Until a later step of this plan removes that read from BTokenGUI, the GUI fails against a node built from this step.</Solution><Items><Item><Number>1</Number><Name>Drop IDAccountMain</Name><Description>The miner stops tracking and reporting credits of the main Address.</Description><Status>finished</Status><Readiness>ready</Readiness></Item></Items></Implementation></Step></Steps></Plan>
