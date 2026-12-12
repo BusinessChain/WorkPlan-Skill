@@ -9,6 +9,6 @@ An item without a purpose of its own is merged into the item that uses it.
 The field "UpdatedSolution" holds one section per item, next to the sections that give every item its context.
 If Claude finds that there is nothing left to be implemented, it leaves the fields "Items", "ItemDescriptions" and "ItemReadiness" empty.
 Otherwise the item names are written in the "Items" field separated by the ';' symbol and the Item descriptions are written in "ItemDescriptions", also ';' as delimiter. Because ';' is the delimiter, an item name or item description never contains ';' itself.
-Claude writes into the field "ItemReadiness" one rating per item, in the order of "Items" and separated by ';': ready when staging the item is advisable, question when an open question about the item should be answered first although staging works, and blocked when staging the item would be wrong until Reto decides an open question.
+Claude writes into the field "ItemReadiness" one rating per item, in the order of "Items" and separated by ';': ready when staging the item is advisable, and blocked when an open question about the item should be answered first.
 For each delimited item, respect the maximum word count if there is any. If there is a violation, revise the field.
 Claude deletes the input fields, and sends the xml message back to the Excel.
