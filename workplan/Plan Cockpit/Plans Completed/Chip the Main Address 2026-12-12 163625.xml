@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Chip the Main Address</Name><Description># Goal
+The blue tank TankBToken holds all accounts of the GUI wallet's key, the main Address and the coinbase accounts, but its chips show only the outputs paid to the coinbase accounts, because only BTokenCore's miner tracks outputs as credits, and only for its coinbase accounts. After this plan TankBToken also shows the outputs paid to the main Address as chips.
+
+# Core
+The main Address is the account of the public key inside the miner's extended public key, so the miner tracks the credits of the main Address as it tracks those of the coinbase accounts, and reports them in its state snapshot. This change in BTokenCore is a step of its own.
+
+# GUI
+A following step in BTokenGUI shows the credits of the main Address as chips in TankBToken.
+
+# Todo
+The last step deletes the entry "Chip main Address" from the sheet "Todos" once the main Address shows its chips in TankBToken, or rewrites the entry to what is still missing.</Description><Repository>C:\Users\reto\source\repos\BTokenCore;C:\Users\reto\source\repos\BTokenGUI</Repository><Steps><Step><Number>2</Number><Name>Chip Address</Name><Description>TankBToken shows the main Address's credits as chips.</Description><Committed>true</Committed><Implementation><Name>Chip Address</Name><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Solution># Context
+The step Track Address made BTokenCore's miner snapshot carry a new entry creditsMain: the unspent credits of the main Address, each with hashTX, index, hashBlock and value, the same shape as the credits of an entry of accountsRevenue, and null while the miner has no extended public key.
+
+Blockchain.PlaceChips in BTokenGUI\Models\Blockchain.cs builds the chips of the BToken chain's tank, TankBToken, in its else branch from the credits of every entry of the miner snapshot's accountsRevenue, as Chip(creditJSON, Name, isPaired: true), and returns early while accountsRevenue is no array. The rest of PlaceChips places, removes and explodes chips by hashTX and index, whatever account they belong to.
+
+# Item Place main
+In the else branch of PlaceChips, chipsSnapshot also holds a chip for every credit of creditsMain when creditsMain is an array, built the same way as the revenue chips. The early return while accountsRevenue is no array stays, so the chips keep their state while the miner's account balances are not at the tip.</Solution><Items><Item><Number>1</Number><Name>Place main</Name><Description>PlaceChips adds the miner snapshot's creditsMain to TankBToken's chips.</Description><Status>finished</Status></Item></Items></Implementation></Step><Step><Number>1</Number><Name>Track Address</Name><Description>The miner tracks and reports the main Address's credits.</Description><Committed>true</Committed><Implementation><Name>Track Address</Name><Repository>C:\Users\reto\source\repos\BTokenCore</Repository><Solution># Context
+Miner in BToken\Miner.cs tracks credits in CreditsStored: InsertCredits stores every output of value above zero paid to an account in IDsAccountCoinbase and sets the height spent of the unspent credits of every such account that a TX of the block debits, RollBackCredits undoes both, and GetSnapshotState reports the unspent credits per account under accountsRevenue, from which BTokenGUI builds the chips of TankBToken. The main Address is the account ID ComputeHash160 of the public key that Crypto.DecodeKeyPublicExtended returns for KeyPublicExtended.
+
+The main Address stays out of IDsAccountCoinbase: the coinbase account choice in the mining loop, NetworkBToken's check for an own block, PeerBToken's report and LoadBalancesRevenue, which sums the miner's revenue, all read IDsAccountCoinbase and concern coinbase accounts only. BTokenGUI's Wallet also reads accountsRevenue and keeps only the child accounts, so the main Address does not go into accountsRevenue either.
+
+# Item Track main
+Miner gets a field IDAccountMain, set from KeyPublicExtended where KeyPublicExtended is set: in the constructor when the settings hold the key, and in StartMining when the key changes. It is null while KeyPublicExtended is null.
+
+InsertCredits treats IDAccountMain like an account of IDsAccountCoinbase, both when it sets the height spent of debited accounts' credits and when it stores new credits. RollBackCredits needs no change, since it works by height.
+
+GetSnapshotState reports the unspent credits of IDAccountMain in a new entry creditsMain of the miner snapshot, in the same shape as the credits of an entry of accountsRevenue: hashTX, index, hashBlock and value. The mapping of credit documents to this shape moves into one method that both accountsRevenue and creditsMain use.
+
+The miner tracks credits only from blocks inserted after it learned KeyPublicExtended, so outputs paid to the main Address before that get no credit, as with the coinbase accounts.</Solution><Items><Item><Number>1</Number><Name>Track main</Name><Description>Miner stores and reports credits paid to the main Address.</Description><Status>finished</Status></Item></Items></Implementation></Step></Steps></Plan>
