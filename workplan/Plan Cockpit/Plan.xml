@@ -20,7 +20,7 @@ Clicking a network box opens a form, as clicking the miner opens the miner's for
 The red display on the inbound box, today a fixed "x1", shows the number of inbound boxes, and the machine draws only the first of them. A network with inbound requests disabled shows no inbound box.
 
 # Layout
-Without NetworksView the desktop window holds the panels NodeView, MiningView and WalletView, and Android loses its tab "Networks".</Description><Repository>C:\Users\reto\source\repos\BTokenCore;C:\Users\reto\source\repos\BTokenGUI</Repository><Complete>false</Complete><Steps><Step><Number>3</Number><Name>Count Display</Name><Description>Show the number of inbound boxes on the red display.</Description><Committed>false</Committed><Implementation><Name>Count Display</Name><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Solution># Scope
+Without NetworksView the desktop window holds the panels NodeView, MiningView and WalletView, and Android loses its tab "Networks".</Description><Repository>C:\Users\reto\source\repos\BTokenCore;C:\Users\reto\source\repos\BTokenGUI</Repository><Steps><Step><Number>3</Number><Name>Count Display</Name><Description>Show the number of inbound boxes on the red display.</Description><Committed>false</Committed><Implementation><Name>Count Display</Name><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Solution># Scope
 This step changes BTokenGUI only. The previous step gave Network the observable property CountBoxes, the number of inbound boxes the node runs, read from the snapshot "settingsInboundBToken", and made the inbound box CanvasInbound in MiningView.axaml visible only while NetworkBToken.IsInboundEnabled. The machine already draws only one inbound box.
 
 # Item Count display

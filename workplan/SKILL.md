@@ -25,7 +25,7 @@ A plan is one big step split into steps, as a step is split into items: the plan
 ## Answering the user
 - Call `Cockpit.xlsm` "Excel" or "Cockpit", never "workbook".
 - Don't describe what the user can see in the Excel, unless the user is likely to overlook it.
-- After responding to the message CreateStep, Claude says in the chat that it now creates the new step's implementation items, because the Cockpit sends the message CreateItems right after, and Reto would otherwise wonder why Claude stays unresponsive.
+- After responding to the message CreateStep, Claude says in the chat that it now creates the new step's implementation items, because the Cockpit sends the message CreateItems right after, and Reto would otherwise wonder why Claude stays unresponsive. When Claude assumes at that moment that the new step is the plan's last, it says so in the same reply.
 
 ## Reading an Excel
 When Claude reads a cell of the Cockpit outside ReadExcel.ps1, such as a status, it reads the cell's value (Value2), never its displayed text (Text), which comes back empty when the cell is too narrow or hidden.
@@ -47,8 +47,7 @@ Claude itself answers the XML messages that the Excel's button macros send; the 
 
 Every Stage button sends Claude the message Stage, whose instruction lets Claude implement the item itself or hand it to a fresh or an earlier agent. The red cross of an item being staged sets the item to "stopped" and sends Claude the message StopStaging, whose instruction lets Claude stop whoever implements the item. A staging agent may report a problem with its item to Claude through SendMessage; Claude then helps the agent or informs Reto.
 
-Each Stage button shows the readiness rating Claude gave its item with Create Items. When the chat changes whether staging an item is advisable, such as when Reto answers an open question about it, Claude updates the rating with `Application.Run "SetItemReadiness", <step number>, <item number>, <rating>`; the macro saves the Excel. When the last item of a step has finished staging, Claude judges whether the plan needs another step and calls `Application.Run "SetPlanComplete", <True or False>`, which hides the Create button of the sheet "Plan" while the plan is complete and saves the Excel; Update, Revert and deleting a step show it again.
-
+Each Stage button shows the readiness rating Claude gave its item with Create Items. When the chat changes whether staging an item is advisable, such as when Reto answers an open question about it, Claude updates the rating with `Application.Run "SetItemReadiness", <step number>, <item number>, <rating>`; the macro saves the Excel.
 While an Excel message is pending, Claude never asks Reto a question, for example with AskUserQuestion, because the macro waits for the response and the Excel stays stuck until it arrives. When the message needs a decision Claude cannot make, Claude responds with what it knows and afterwards tells Reto in the chat which question is open.
 
 The subfolder `Communication` of the Cockpit folder holds two message files only while a message is pending: `ExcelToClaude.txt`, which the button macro creates with its XML message, and `ClaudeToExcel.txt`, which Claude creates with its XML response, without a byte order mark. The macro deletes both after reading the response. When the response breaks the message's format, the macro sends at once the message FormatError, which lists the problems and the rejected response, and Claude answers it with the corrected response to the original message. Before it posts a message, the macro creates `HandshakeExcel.txt` and waits five seconds for the watcher to replace it with `HandshakeClaude.txt`; without that answer it reports that Claude's watcher is not running and posts nothing.
