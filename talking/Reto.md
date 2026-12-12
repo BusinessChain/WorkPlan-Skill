@@ -42,3 +42,4 @@ Last dream session: 2026-12-12
 2026-12-12
 
 - score 30: Reto showed the Bitcoin tank and the BToken tank side by side and saw that the BToken tank exposes the same plug, ready for a child token canister, as the Bitcoin tank pays BToken anchors. Reto reads the protocol's recursion into the GUI: equal interfaces mean equal roles one level down. I first named only the visible parts in common and then a difference at the bottom, missing the role.
+- score 40: Reto corrected my "every code change goes into a Cockpit plan": not every one does. I had taken the rule from my own entry on bookkeeping, not from a rule of Reto's, and stated it as fact. Assumption: a plan is for multi-part work; a small change goes without one.
