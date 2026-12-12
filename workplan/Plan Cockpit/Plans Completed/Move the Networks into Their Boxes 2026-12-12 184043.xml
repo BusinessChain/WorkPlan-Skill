@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="utf-8"?><Plan><Name>Move the Networks into Their Boxes</Name><Description># Goal
+The networks panel NetworksView, a column of text beside the machine on the desktop and the tab "Networks" on Android, goes away. What it shows moves into the machine's network boxes, so that the user finds a network's peers and settings where the machine shows that network.
+
+# Inbound
+The Client flag IsClient goes. Instead, the BToken network's constructor takes a flag that says whether the network allows inbound requests. The BToken network on the desktop allows them, the BToken network on Android does not. The Bitcoin network has no inbound mechanism, so its inbound requests can never be enabled.
+
+Where a network allows inbound requests, they are enabled by default with one inbound box, an instance of ModuleInbound. The user can raise the number of inbound boxes; the minimum is one. All inbound boxes of a network share one listener on the network's port. When the user disables inbound requests, the node creates no ModuleInbound at its next start, so no inbound box exists in memory.
+
+Both settings, enabling inbound requests and the number of inbound boxes, take effect after the next restart of the node.
+
+# Relay
+Every network relays all blocks and TXs to all its peers, as Bitcoin does, whether or not it allows inbound requests. The relay limits of a Client node, which relays and serves only its own blocks and TXs, go along with IsClient. Relaying sends only hashes and headers, and each node downloads every block and TX once anyway, so relaying to outbound peers costs little and adds redundancy.
+
+A node that runs no inbound box keeps the TX filter of today's Client node, which saves phones real data: when mining, it asks each outbound peer for a different share of all TXs, so that together they send every TX; when not mining, it asks them only for the TXs of its own accounts.
+
+# Forms
+Clicking a network box opens a form, as clicking the miner opens the miner's form. Every network has an outbound box. Its form shows the network's peers, with the details NetworksView shows today, and the checkbox "enable inbound requests", which the user can change only where the network allows inbound requests. The form of the inbound box sets the number of inbound boxes.
+
+# Machine
+The red display on the inbound box, today a fixed "x1", shows the number of inbound boxes, and the machine draws only the first of them. A network with inbound requests disabled shows no inbound box.
+
+# Layout
+Without NetworksView the desktop window holds the panels NodeView, MiningView and WalletView, and Android loses its tab "Networks".</Description><Repository>C:\Users\reto\source\repos\BTokenCore;C:\Users\reto\source\repos\BTokenGUI</Repository><Steps><Step><Number>3</Number><Name>Count Display</Name><Description>Show the number of inbound boxes on the red display.</Description><Committed>true</Committed><Implementation><Name>Count Display</Name><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Solution># Scope
+This step changes BTokenGUI only. The previous step gave Network the observable property CountBoxes, the number of inbound boxes the node runs, read from the snapshot "settingsInboundBToken", and made the inbound box CanvasInbound in MiningView.axaml visible only while NetworkBToken.IsInboundEnabled. The machine already draws only one inbound box.
+
+# Item Count display
+## Today
+The red display on the inbound box's face in MiningView.axaml draws the fixed resource GeometryDisplayInbound twice, once blurred as glow and once sharp: an "x" from two strokes and a "1" as a slanted column of nine LED dots with a pitch of 0.7, each dot a zero-length stroke with round caps, inside the dark screen from x 27.2 to 36.8 and y 2.7 to 10.7.
+
+## Change
+The display shows "x" followed by NetworkBToken.CountBoxes in the same LED dot look. A static converter in MiningView.axaml.cs, of the kind ConverterDiffer is in NetworkView.axaml.cs, turns the count into a geometry: the existing "x" strokes, then each digit of the count drawn from a dot-matrix font of zero-length strokes with the same dot pitch, the same nine-row height and the same slant as today's "1". A single digit sits where today's "1" sits, and a count of 1 gives exactly today's geometry. Two digits share the space between the "x" and the screen's right edge, with the column pitch narrowed as far as needed to fit. Both Paths of the display bind their Data to NetworkBToken.CountBoxes through this converter, and the resource GeometryDisplayInbound goes. While NetworkBToken is null, before the first poll, the inbound box is hidden anyway.
+
+## Verification
+Per BTokenGUI's CLAUDE.md, render the display for the counts 1, 2, 8 and 12 and look at the renders before reporting.</Solution><Items><Item><Number>1</Number><Name>Count display</Name><Description>Draw the inbound box count on the red LED display.</Description><Status>finished</Status><Readiness>ready</Readiness></Item></Items></Implementation></Step><Step><Number>2</Number><Name>Network Forms</Name><Description>Move the networks panel into forms of the network boxes.</Description><Committed>true</Committed><Implementation><Name>Network Forms</Name><Repository>C:\Users\reto\source\repos\BTokenGUI</Repository><Solution># Scope
+This step changes BTokenGUI only. BTokenCore's previous step replaced the snapshot key "clientBToken" with "settingsInboundBToken", holding isInboundAllowed, isEnabled, isEnabledNextStart, countBoxes, countBoxesNextStart and feePerByteEstimate, and the RPC setClient with setInbound(isEnabled, countBoxes). The snapshot "inboundBToken" holds the first inbound box's state plus countBoxes, or null when no box runs. Until this step lands, MainViewModel.PollNode fails at GetProperty("clientBToken"), so the machine does not update.
+
+# Item Network forms
+## Settings in the model
+Network becomes an ObservableObject and gets the observable properties IsInboundAllowed, IsInboundEnabled, IsInboundEnabledNextStart, CountBoxes and CountBoxesNextStart, all false or zero by default, so the Bitcoin network, which gets no settings, shows inbound requests as not allowed. A method UpdateSettingsInbound(JsonElement) reads them from "settingsInboundBToken". MainViewModel.PollNode reads that key instead of "clientBToken" and calls NetworkBToken?.UpdateSettingsInbound. MainViewModel's IsClient, IsClientNextStart and ToggleClient go. Network gets two RelayCommands that send setInbound through Node.SendRequest, catching the exceptions ToggleClient catches today: ToggleInbound sends the negated IsInboundEnabledNextStart with CountBoxesNextStart, and SetCountBoxes sends IsInboundEnabledNextStart with the new count.
+
+## Forms
+Network gets IsFormOutboundOpen and IsFormInboundOpen with Open and Close commands, as Blockchain has IsFormTXPoolOpen with OpenFormTXPoolCommand and CloseFormTXPoolCommand. A new NetworkView is the outbound box's form, an overlay like TXPoolView with an X button, used twice in MainWindow and MainViewMobile with the DataContext NetworkBitcoin and NetworkBToken, as CanisterBlocksAwaitingInsertionView is used with the two blockchains. It shows the network's name, the checkbox "Enable inbound requests", bound to IsInboundEnabledNextStart and ToggleInboundCommand and enabled only when IsInboundAllowed, and the network's Peers with the Expander details of NetworksView today: connection, state, disposed, connected since and the DOS monitors. A new InboundView is the inbound box's form, with DataContext NetworkBToken, holding a NumericUpDown for CountBoxesNextStart with Minimum 1 that calls SetCountBoxes on change, labelled "inbound boxes" to its right per the label rule of BTokenGUI's CLAUDE.md. Both forms show "Takes effect after a restart of the node" beside a setting while its NextStart value differs from the running one, using the converter ConverterDiffer that moves from NetworksView.axaml.cs.
+
+## Opening the forms
+The canvas of the network boxes in MiningView.axaml has IsHitTestVisible="False", so each box gets a transparent Button outside it, clipped to the box's outline and placed exactly over it, as the miner's Button with OpenFormMinerCommand is: one over BoxOutboundBitcoin opening NetworkBitcoin's outbound form, one over BoxOutboundBToken opening NetworkBToken's outbound form, and one over the inbound box CanvasInbound opening NetworkBToken's inbound form, visible only while that box is.
+
+## Inbound box visibility
+The four bindings IsVisible="{Binding !IsClient}" in MiningView.axaml bind to NetworkBToken.IsInboundEnabled instead, so the inbound box shows exactly when the node runs inbound boxes.
+
+## Removing the panel
+NetworksView.axaml and NetworksView.axaml.cs are deleted. MainWindow's grid drops NetworksView's column, so ColumnDefinitions="7*,6*,7*,6*" becomes "7*,7*,6*" with the remaining panels in columns 0 to 2. MainViewMobile drops its tab "Networks".</Solution><Items><Item><Number>1</Number><Name>Network forms</Name><Description>Open forms from network boxes, replacing the networks panel.</Description><Status>finished</Status><Readiness></Readiness></Item></Items></Implementation></Step><Step><Number>1</Number><Name>Configure Inbound</Name><Description>Replace the Client flag with configurable inbound boxes.</Description><Committed>true</Committed><Implementation><Name>Configure Inbound</Name><Repository>C:\Users\reto\source\repos\BTokenCore</Repository><Solution># Scope
+This step changes BTokenCore only. The GUI keeps reading the old snapshot fields isClient and isClientNextStart and the RPC setClient until the GUI step of this plan replaces them, so the GUI may show wrong network settings between the two steps.
+
+# Item Inbound boxes
+## Allowing inbound requests
+NetworkBToken's constructor takes a new parameter isInboundAllowed. Node passes !OperatingSystem.IsAndroid(). Configuration.IsClient, the constant ID_CLIENT, GetIsClientStored, SetClientNextStart and GetSnapshotClient go. NetworkBitcoin has no inbound mechanism at all, so it needs no such parameter.
+
+## Stored settings
+The collection settingsNetwork in SettingsStored holds one document with the id "inbound" and the fields isEnabled and countBoxes. Without a document, a network that allows inbound requests is enabled with one box. A new method SetInboundNextStart(bool isEnabled, int countBoxes) upserts the document and throws an ArgumentException when countBoxes is below 1. When isInboundAllowed is false, the node ignores the document and never enables inbound requests. Start reads the document once, so a change takes effect at the next start of the node.
+
+## Boxes
+The field Inbound becomes a list Inbounds of ModuleInbound. Start creates countBoxes instances when inbound requests are allowed and enabled, and none otherwise. Each instance keeps its own SchedulerSegments, SchedulerBlocks, QueueInbound, PeersHandshakeInbound and CountMaxConnections of 250, so every box adds the serving capacity of one box today. Each instance subscribes its SchedulerSegments.DropItemsRolledBack to BlockchainBToken.OnBlockRolledBack as today.
+
+## Shared listener
+The accept loop of ModuleInbound.StartPeerConnectorInbound moves into NetworkBToken, which calls Communication.StartListenerCommunicationInbound once on ConfigurationNetwork.Port when Inbounds is not empty. The duplicate check against Network.Peers and every box's PeersHandshakeInbound and QueueInbound stays network-wide. A new socket goes to the box with the fewest inbound peers, handshaking peers and queued sockets, and that box queues it, admits it and sends QueueWaitMessage exactly as ModuleInbound does today for its single listener. StartAdmitterInbound stays per box.
+
+## Peer ownership
+PeerBToken gets a field Inbound, the ModuleInbound that admitted it, set in AdmitPeersInbound right after Network.CreatePeer. ModuleInbound counts and evicts only its own peers: AdmitPeersInbound and GetPeersInboundUnprotected filter Network.Peers by peer.Inbound == this instead of by ConnectionType.INBOUND. GetPartMessage takes SchedulerSegments and SchedulerBlocks from ((PeerBToken)peer).Inbound instead of network.Inbound; an outbound peer never reaches that code, because line 50 answers it with notfound unless the newest block serves it.
+
+## Snapshot and RPC
+GetSnapshotInbound returns the state of the first box, as the machine draws only that one, plus countBoxes, the number of running boxes, and null when no box runs. A new snapshot method GetSnapshotSettingsInbound replaces GetSnapshotClient under the key "settingsInboundBToken" of RPCServer.GetSnapshotState, with the fields isInboundAllowed, isEnabled, isEnabledNextStart, countBoxes, countBoxesNextStart and feePerByteEstimate, which moves over unchanged. The RPC setClient becomes setInbound with the parameters isEnabled and countBoxes, read with ReadBool and ReadInt32.
+
+## Relay
+Every network relays all blocks and TXs to all its peers. Network.HandleBlockInserted sends the header of every inserted newest block to all peers, so the branch on IsClient and the method IsBlockMinedOwn with its override in NetworkBToken go. Network.IsItemServable goes, and GetDataMessage serves every TX and block it holds, as does GetPartMessage line 49. TXMessageBToken queues every received TX for relay. HashesOwn keeps only the own TXs that NetworkBToken adds when submitting, for RecordTXSent.
+
+## TX filter
+PeerBToken.RelayTXs keeps its branch that sends RangeTXMessage when mining and AccountsMessage when not mining, but runs it when the network runs no ModuleInbound, that is when Inbounds is empty, instead of when IsClient is set. This keeps today's behaviour, in which a node without inbound requests, every Android node by default, filters the TXs its outbound peers send it.</Solution><Items><Item><Number>1</Number><Name>Inbound boxes</Name><Description>Replace the Client flag with inbound boxes and full relay.</Description><Status>finished</Status><Readiness></Readiness></Item></Items></Implementation></Step></Steps></Plan>
