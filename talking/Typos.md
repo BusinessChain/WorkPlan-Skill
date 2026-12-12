@@ -1,6 +1,6 @@
 # Reto's recurring typos
 
-Each line holds what Reto typed, then what Reto meant.
+Each line holds what Reto typed, then what Reto meant. Once this list holds more than 30 typos, propose to Reto that it get the scoring and dream sessions of Reto.md.
 
 now: no
 neuron: neutron
