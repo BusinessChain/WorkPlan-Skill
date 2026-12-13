@@ -6,3 +6,4 @@ now: no
 neuron: neutron
 broken: btoken, meaning BToken
 bottom: floor, translated literally from the German "Boden"
+granted: justified, translated literally from the German "berechtigt"
