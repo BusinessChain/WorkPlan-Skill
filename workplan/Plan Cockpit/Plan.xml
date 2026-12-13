@@ -16,7 +16,12 @@ The wallet refuses to claim from a few Bitcoin blocks before the counterparty's 
 # New output type
 BToken gets a new output type for the handshake, as it got the anchor output TXOutputTokenAnchor: the lock. Today a BToken TX accepts only P2PKH and anchor outputs, so the lock is a consensus rule. The lock takes the TX's output funds under protocol control and specifies the amount, the recipient, the hash of the secret, the Bitcoin block height from which its owner can take a refund, and the refund account.
 
+# Bitcoin lock
+On Bitcoin the lock is a P2SH output, since BTokenCore does not support segwit. The wallet accepts only P2SH locks from a counterparty, because it could not build the claim on any other lock, so the swap would fail.
+
 # GUI
-BTokenGUI shows the swap as a simple signal box, drafted in the simulation "Atomic Swap Signal Box": the Bitcoin rail and the BToken rail, joined by a crossover track whose lamps light up at each swap step while both chains grow. The user throws the crossover's lever to lock the user's coins and to claim the counterparty's. The refund heights stand as signals ahead on the Bitcoin rail. The whole route shows when the swap is completed, and red signals show when the user must act.
+BTokenGUI shows the swap as a simple signal box, drafted in the simulation "Atomic Swap Signal Box": the Bitcoin rail and the BToken rail grow while the user follows the swap. The user throws a lever to lock the user's coins and to claim the counterparty's. The refund heights stand as signals ahead on the Bitcoin rail, and red signals show when the user must act.
+
+The two lock TXs sit as chips in their blocks, and a wire connects them, standing for the shared hash that binds the two locks. The wire lights up when the user's claim reveals the secret, showing that the counterparty's lock on the other chain can now be opened. No track joins the two rails, because no value crosses between the chains.
 
 The lock TX travels from the user's BToken wallet, the blue BToken tank, into the BToken TX pool and from there into the block that includes it. The user's money, a chip, then flows out of that block into a locker, and from the locker on to the counterparty at the claim, or back to the user at the refund. The user can inspect the lock TX and its fields in the BToken TX pool view while the TX is pending, and the locked funds in the BToken wallet view for the whole swap, until the claim or the refund.</Description><Repository>C:\Users\reto\source\repos\BTokenCore;C:\Users\reto\source\repos\BTokenGUI</Repository><Steps><Step><Number>1</Number><Name></Name><Description></Description><Committed>false</Committed></Step></Steps></Plan>
