@@ -33,7 +33,14 @@ Consensus declares a lock invalid that names the Bitcoin address of another open
 BToken gets the lock as a new output type, as it got the anchor output TXOutputTokenAnchor. Today a BToken TX accepts only P2PKH and anchor outputs, so the lock, its reservation and its release on a matching Bitcoin payment are consensus rules.
 
 # Storage
-The lock state, its terms, funds and reservation, lives in the BToken account database and is treated equally to the accounts: each segment keeps its locks in a collection of its own beside its accounts, so that Account stays unchanged, and serializes and hashes them into the same segment bytes. So HashAccounts commits the locks with the accounts, and the segment sync, install, undo and rollback carry them without a second mechanism.
+The lock state, its terms, funds and reservation, lives in the BToken account database and is treated equally to the accounts: each segment keeps its locks in a collection of its own beside its accounts, so that Account stays unchanged, and serializes and hashes them into the same segment bytes. So HashAccounts commits the locks with the accounts, and the segment sync, install, undo and rollback carry the lock records without a second mechanism.
+
+A lock counts toward CountAccountsMax, since it takes up segment space as an account does. The seller prepays the lock's rent in the lock TX up to the refund height, so that the buyer receives exactly the offered amount and a seller who sets a distant refund height pays for occupying storage longer.
+
+# Notes in the block
+A release, a refund, a winning reservation and a lapse change the state without a TX, from Bitcoin data and the lock's state. A node that installs the account database cannot recompute them: it brings older segments up to date by replaying the TXs of later BToken blocks, its stored Bitcoin blocks are compact and lack the plain payment, and a lock's segment downloaded after the release no longer holds the lock. A running node faces the same when a fork switch rolls BToken blocks back and inserts them again.
+
+So the BToken miner writes a note into its block for each such event, as it writes the coinbase, because the buyer owns no BToken to pay for a TX. Each note holds its kind and the lock ID; a winning reservation adds the buyer's BToken receive account, a release or a refund adds the receiving account and the amount, and a lapse needs nothing more. Full nodes check the notes against the Bitcoin chain and the lock state and reject a block whose notes are wrong or that omits a due note, so that no miner can censor a release. Install, rollback and re-insertion apply the notes as they apply TXs.
 
 # Later
 The plan first handles the typical cases. Afterwards it handles attacks such as a seller who builds a BToken fork without the lock after the buyer has paid.</Description><Repository>C:\Users\reto\source\repos\BTokenCore</Repository><Steps><Step><Number>1</Number><Name></Name><Description></Description><Committed>false</Committed></Step></Steps></Plan>
