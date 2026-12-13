@@ -48,7 +48,7 @@
 - After editing a rule file, re-check the whole file for contradictions and redundancy the edit introduced, and fix them in the same edit.
 - Never copy rules from CLAUDE.md or memory into skills, plans or other instruction files: those are loaded anyway, and duplicates drift apart. A file holds only what is specific to it.
 - When a rule demands an action that no outside event cues, such as noting an insight, back it with a hook that cues it, as the talking skill does for Reto.md.
-- The skills folder is one git repository whose remote on GitHub is public and backs up everything needed to restore Claude's setup on new hardware, Reto.md included but no plans, since plans are short-lived; "Push to GitHub.cmd" in the skills folder also copies the global CLAUDE.md, settings.json and the hooks folder into its folder global. Claude manages pushing it: after changing a backed-up file, Claude runs "Push to GitHub.cmd" before ending its turn. A PostToolUse hook in the global settings.json cues the push after Edit or Write changes such a file.
+- The skills folder is one git repository whose remote on GitHub is public and backs up everything needed to restore Claude's setup on new hardware, Reto.md included but no plans, since plans are short-lived; "Push to GitHub.cmd" in the skills folder also copies the global CLAUDE.md, settings.json and the hooks folder into its folder global. A SessionStart hook in the global settings.json runs "Push to GitHub.cmd" when the skills folder's last commit is older than 12 hours, so Claude never pushes it after an edit.
 
 ## Talking
 

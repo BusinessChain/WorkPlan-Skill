@@ -16,6 +16,18 @@
               "C:\\Users\\reto\\.claude\\hooks\\RemindDreamSession.ps1"
             ],
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "powershell.exe",
+            "args": [
+              "-NoProfile",
+              "-ExecutionPolicy",
+              "Bypass",
+              "-File",
+              "C:\\Users\\reto\\.claude\\hooks\\PushSkillsDaily.ps1"
+            ],
+            "timeout": 60
           }
         ]
       }
@@ -59,18 +71,6 @@
       {
         "matcher": "Edit|Write",
         "hooks": [
-          {
-            "type": "command",
-            "command": "powershell.exe",
-            "args": [
-              "-NoProfile",
-              "-ExecutionPolicy",
-              "Bypass",
-              "-File",
-              "C:\\Users\\reto\\.claude\\hooks\\RemindSkillPush.ps1"
-            ],
-            "timeout": 10
-          },
           {
             "type": "command",
             "command": "powershell.exe",
