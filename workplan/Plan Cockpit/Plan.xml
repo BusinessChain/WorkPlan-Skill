@@ -1,26 +1,33 @@
 <?xml version="1.0" encoding="utf-8"?><Plan><Name>Swap Value Across Chains</Name><Description># Goal
 Users swap BToken against bitcoin atomically, without trusting each other. The user swaps in BTokenGUI.
 
+The plan assumes that the buyer owns no BToken and the seller owns no bitcoin, so each party can make TXs only on the chain of the coin it owns: the seller on BToken, the buyer on Bitcoin.
+
 The swap is simple because BToken is synchronized with Bitcoin: every BToken node already reads every Bitcoin block to find the anchors, so BToken's consensus can see a Bitcoin payment. The same works between any token and its parent chain. Two sibling clones see only each other's anchors, not each other's TXs, so a swap between them would need a separate bridge; a general BToken bridge protocol may come one day, not in this plan.
 
 # Swap
 The seller broadcasts a BToken TX containing a lock, which takes the TX's output funds under protocol control. The lock specifies the amount of bitcoin to be paid, the Bitcoin address to pay it to, the Bitcoin block height from which the seller can take a refund, the refund account, the depth and the payment deadline.
 
-The buyer pays that amount to that address in an ordinary Bitcoin TX that also carries the buyer's BToken receive address. BToken nodes see the payment in the Bitcoin block. Once it is buried to the lock's depth, the lock releases its funds by consensus and forwards them directly to the receive address named in the Bitcoin TX, without any claim TX.
+The buyer pays that amount to that address in an ordinary Bitcoin TX that also carries the buyer's BToken receive address. BToken nodes see the payment in the Bitcoin block. Once consensus counts the payment, the lock releases its funds by consensus and forwards them directly to the receive address named in the Bitcoin TX, without any claim TX.
 
 So the swap needs no secret, no hash and no Bitcoin script, and no one can censor a claim, since there is none.
 
 # Settlement in two stages
-So that two buyers never both pay for the same lock, settlement has two stages. First a buyer reserves the lock, and consensus determines which reservation wins. Only then does the winner pay: the payment must appear in a Bitcoin block within the lock's payment deadline, counted in Bitcoin blocks from the moment the reservation is buried to the lock's depth. If the payment does not arrive in time, the lock becomes available again for other buyers to reserve. A reservation costs the buyer only a TX fee, no deposit, because even a small deposit is too much to risk for a buyer who loses the race.
+So that two buyers never both pay for the same lock, settlement has two stages. First a buyer reserves the lock in a Bitcoin TX, and consensus determines which reservation wins. Only then does the winner pay: the payment must appear in a Bitcoin block within the lock's payment deadline, counted in Bitcoin blocks from the moment the reservation is buried to the lock's depth. If the payment does not arrive in time, the lock becomes available again for other buyers to reserve. A reservation costs the buyer only a TX fee, no deposit, because even a small deposit is too much to risk for a buyer who loses the race.
 
 Consensus accepts no reservation whose payment deadline ends after the lock's refund height, so that a buyer never pays for funds that are refunded before the payment arrives.
+
+A payment that consensus does not count, such as one that arrives after the deadline or comes from a buyer who lost the reservation race, is lost to the buyer, as on any blockchain. So the buyer's wallet pays only once its reservation is buried to the lock's depth, and the buyer accepts the payment deadline with the lock's terms.
 
 # Terms of the seller
 The lock is the seller's offer, and a buyer accepts its terms by reserving the lock; a buyer who finds them unsuitable does not reserve. So the seller specifies the depth and the payment deadline in the lock, each 6 by default. If each buyer chose them in the reservation instead, one reservation with a huge depth or deadline would block the lock for that long at the cost of a single TX fee.
 
-Consensus counts a Bitcoin payment only once the lock and the winning reservation are buried depth BToken blocks deep, so that an ordinary BToken fork cannot undo them after the buyer has paid. It releases the funds only once the payment is buried depth Bitcoin blocks deep, so that a Bitcoin reorg cannot undo the payment after the release.
+Consensus counts a Bitcoin payment only once the lock and the winning reservation are buried depth BToken blocks deep, so that an ordinary BToken fork cannot undo them after the buyer has paid. The release needs no wait on the Bitcoin side: a Bitcoin reorg that removes the payment also removes the BToken blocks anchored after it, and with them the release.
 
-The depth also serves the seller: the seller bears the Bitcoin reorg risk, gains the buyer's trust by offering a deep burial, such as 100 blocks, and can let a small swap settle fast with a shallow one.
+A seller who offers a deep burial, such as 100 blocks, gains the buyer's trust, while a small swap can settle fast with a shallow one.
+
+# One lock per address
+Consensus declares a lock invalid that names the Bitcoin address of another open lock, so that one Bitcoin payment never releases two locks. The seller opens a second lock on the same address only once the first is released, refunded or cancelled. The seller can cancel a lock unless a reservation holds it, so that no seller cancels after the buyer has paid.
 
 # New output type
 BToken gets the lock as a new output type, as it got the anchor output TXOutputTokenAnchor. Today a BToken TX accepts only P2PKH and anchor outputs, so the lock, its reservation and its release on a matching Bitcoin payment are consensus rules.
