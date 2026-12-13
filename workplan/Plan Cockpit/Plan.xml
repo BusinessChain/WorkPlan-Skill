@@ -1,27 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?><Plan><Name>Swap Value Across Chains</Name><Description># Goal
-Users swap value atomically, without trusting each other: between BToken and Bitcoin, and between BToken and every BToken clone that anchors its blocks into Bitcoin. The user swaps in BTokenGUI.
+Users swap BToken against bitcoin atomically, without trusting each other. The user swaps in BTokenGUI.
 
-# Handshake
-Every chain anchored into Bitcoin follows Bitcoin's block height as a common clock. That allows one general handshake for every pair of these chains: each party locks its value in an output that the counterparty can spend by revealing the secret behind a hash, and that returns to its owner once Bitcoin reaches a given block height.
+The swap is simple because BToken is synchronized with Bitcoin: every BToken node already reads every Bitcoin block to find the anchors, so BToken's consensus can see a Bitcoin payment. The same works between any token and its parent chain. Two sibling clones see only each other's anchors, not each other's TXs, so a swap between them would need a separate bridge; a general BToken bridge protocol may come one day, not in this plan.
 
-The secret holder locks first. The counterparty then locks under the same hash, with a refund at an earlier Bitcoin block height than the secret holder's lock. The secret holder claims the counterparty's lock and thereby reveals the secret, which lets the counterparty claim the secret holder's lock.
+# Swap
+The seller broadcasts a BToken TX containing a lock, which takes the TX's output funds under protocol control. The lock specifies the amount of bitcoin to be paid, the Bitcoin address to pay it to, the Bitcoin block height from which the seller can take a refund, and the refund account.
 
-The handshake uses the same hash on both chains and accepts that this hash links the two sides of a swap, instead of hiding the secret in adaptor signatures.
+The buyer pays that amount to that address in an ordinary Bitcoin TX that also carries the buyer's BToken receive address. BToken nodes see the payment in the Bitcoin block. Once it is confirmed, the lock releases its funds by consensus and forwards them directly to the receive address named in the Bitcoin TX, without any claim TX.
 
-# Safety margins
-The two refund heights lie a few dozen Bitcoin blocks apart. Otherwise whoever wins every BToken slot between them could censor the counterparty's claim until the secret holder's refund.
+So the swap needs no secret, no hash and no Bitcoin script, and no one can censor a claim, since there is none.
 
-The wallet refuses to claim from a few Bitcoin blocks before the counterparty's refund height on. A late claim races the counterparty's refund and, if the refund wins, has still revealed the secret, so the counterparty takes both sides.
+# Settlement in two stages
+So that two buyers never both pay for the same lock, settlement has two stages. First a buyer reserves the lock, and consensus determines which reservation wins. Only then does the winner pay, within a deadline of about 10 blocks; if the payment does not arrive in time, the lock becomes available again for other buyers to reserve. A reservation costs the buyer only a TX fee, no deposit, because even a small deposit is too much to risk for a buyer who loses the race.
 
 # New output type
-BToken gets a new output type for the handshake, as it got the anchor output TXOutputTokenAnchor: the lock. Today a BToken TX accepts only P2PKH and anchor outputs, so the lock is a consensus rule. The lock takes the TX's output funds under protocol control and specifies the amount, the recipient, the hash of the secret, the Bitcoin block height from which its owner can take a refund, and the refund account.
+BToken gets the lock as a new output type, as it got the anchor output TXOutputTokenAnchor. Today a BToken TX accepts only P2PKH and anchor outputs, so the lock, its reservation and its release on a matching Bitcoin payment are consensus rules.
 
-# Bitcoin lock
-On Bitcoin the lock is a P2SH output, since BTokenCore does not support segwit. The wallet accepts only P2SH locks from a counterparty, because it could not build the claim on any other lock, so the swap would fail.
+# Later
+The plan first handles the typical cases. Afterwards it handles attacks such as a seller who builds a BToken fork without the lock after the buyer has paid.
 
 # GUI
-BTokenGUI shows the swap as a simple signal box, drafted in the simulation "Atomic Swap Signal Box": the Bitcoin rail and the BToken rail grow while the user follows the swap. The user throws a lever to lock the user's coins and to claim the counterparty's. The refund heights stand as signals ahead on the Bitcoin rail, and red signals show when the user must act.
+BTokenGUI shows the swap as a simple signal box, drafted in the simulation "Atomic Swap Signal Box": the Bitcoin rail and the BToken rail grow while the user follows the swap. The user throws a lever to lock the user's coins. The refund height stands as a signal ahead on the Bitcoin rail. No track joins the two rails, because no value crosses between the chains.
 
-The two lock TXs sit as chips in their blocks, and a wire connects them, standing for the shared hash that binds the two locks. The wire lights up when the user's claim reveals the secret, showing that the counterparty's lock on the other chain can now be opened. No track joins the two rails, because no value crosses between the chains.
-
-The lock TX travels from the user's BToken wallet, the blue BToken tank, into the BToken TX pool and from there into the block that includes it. The user's money, a chip, then flows out of that block into a locker, and from the locker on to the counterparty at the claim, or back to the user at the refund. The user can inspect the lock TX and its fields in the BToken TX pool view while the TX is pending, and the locked funds in the BToken wallet view for the whole swap, until the claim or the refund.</Description><Repository>C:\Users\reto\source\repos\BTokenCore;C:\Users\reto\source\repos\BTokenGUI</Repository><Steps><Step><Number>1</Number><Name></Name><Description></Description><Committed>false</Committed></Step></Steps></Plan>
+The lock TX travels from the user's BToken wallet, the blue BToken tank, into the BToken TX pool and from there into the block that includes it. The user's money, a chip, then flows out of that block into a locker, and from the locker on to the buyer at the release, or back to the user at the refund. The user can inspect the lock TX and its fields in the BToken TX pool view while the TX is pending, and the locked funds in the BToken wallet view until the release or the refund.</Description><Repository>C:\Users\reto\source\repos\BTokenCore;C:\Users\reto\source\repos\BTokenGUI</Repository><Steps><Step><Number>1</Number><Name></Name><Description></Description><Committed>false</Committed></Step></Steps></Plan>
