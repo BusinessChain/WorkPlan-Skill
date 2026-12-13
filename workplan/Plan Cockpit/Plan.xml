@@ -34,7 +34,7 @@ BToken gets the lock as a new output type, as it got the anchor output TXOutputT
 # Storage
 The lock state, its terms, funds and reservation, lives in the BToken account database and is treated equally to the accounts: each segment keeps its locks in a collection of its own beside its accounts, so that Account stays unchanged, and serializes and hashes them into the same segment bytes. So HashAccounts commits the locks with the accounts, and the segment sync, install, undo and rollback carry the lock records without a second mechanism.
 
-A lock counts toward CountAccountsMax, since it takes up segment space as an account does. The seller prepays the lock's rent in the lock TX up to the refund height, so that the buyer receives exactly the offered amount and a seller who sets a distant refund height pays for occupying storage longer. A lock that ends early refunds no unused rent, since the excess is negligible: at most a few hundred smallest units.
+A lock counts toward CountAccountsMax, since it takes up segment space as an account does. A lock pays no rent, so that the buyer receives exactly the offered amount: consensus rejects a lock whose refund height lies more than 100 Bitcoin blocks above the Bitcoin height at which the lock enters the BToken chain, since the swap needs no longer, so a lock lives far shorter than the 2048 BToken blocks between two sweeps of its segment.
 
 # Notes in the block
 A release, a refund, a winning reservation and a lapse change the state without a TX, from Bitcoin data and the lock's state. A node that installs the account database cannot recompute them: it brings older segments up to date by replaying the TXs of later BToken blocks, and a lock's segment downloaded after the release no longer holds the lock.
