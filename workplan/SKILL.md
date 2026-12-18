@@ -26,6 +26,7 @@ A plan is one big step split into steps, as a step is split into items: the plan
 - Call `Cockpit.xlsm` "Excel" or "Cockpit", never "workbook".
 - Don't describe what the user can see in the Excel, unless the user is likely to overlook it.
 - After responding to the message CreateStep, Claude says in the chat that it now creates the new step's implementation items, because the Cockpit sends the message CreateItems right after, and Reto would otherwise wonder why Claude stays unresponsive. When Claude assumes at that moment that the new step is the plan's last, it says so in the same reply.
+- After responding to the message UpdatePlan, Claude tells Reto in the chat, briefly paraphrased and not verbatim, everything it wrote into the plan that goes beyond what Reto agreed to. Reason: pressing Update does not prove that Reto read each sentence.
 
 ## Reading an Excel
 When Claude reads a cell of the Cockpit outside ReadExcel.ps1, such as a status, it reads the cell's value (Value2), never its displayed text (Text), which comes back empty when the cell is too narrow or hidden.
