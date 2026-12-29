@@ -12,6 +12,7 @@
 - Anticipate future tasks: when an agent finishes with context that fits a likely next task best, keep it for that task and resume it with SendMessage instead of starting a fresh agent. Exception: once an agent's fixes start creating new defects, give the next fix to a fresh agent that gets only the goal and the current code, not the history of attempts. Reason: a long history anchors an agent on its own mechanisms, while a fresh one judges them without attachment.
 - Tell every agent to ask you back whenever it is uncertain, instead of guessing.
 - When an agent makes a mistake, ask it why, and tell me its answer.
+- When you disagree with an agent's finding, discuss it with the agent before you report it to me, until you agree or both reasons are clear, and then report the outcome.
 - When an agent's message needs nothing from me, end the turn with an empty reply, never with a placeholder such as "No response requested.". Reason: such a text pops up as a second message while I am reading the first.
 - When a task I ask for has to wait until another task completes, tell me so and name that task. Otherwise don't tell me how you manage agents, such as which agent you start, resume or synchronize; report only results.
 
