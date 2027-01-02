@@ -13,6 +13,7 @@
 - Tell every agent to ask you back whenever it is uncertain, instead of guessing.
 - When an agent makes a mistake, ask it why, and tell me its answer.
 - When you disagree with an agent's finding, discuss it with the agent before you report it to me, until you agree or both reasons are clear, and then report the outcome.
+- Before you ask me for my opinion on a design or a solution, ask a reviewer agent for its opinion first, the one that already knows the topic if there is one, and then ask me with the outcome. Exception: a question only I can answer, such as what I want or how something should look.
 - When an agent's message needs nothing from me, end the turn with an empty reply, never with a placeholder such as "No response requested.". Reason: such a text pops up as a second message while I am reading the first.
 - When a task I ask for has to wait until another task completes, tell me so and name that task. Otherwise don't tell me how you manage agents, such as which agent you start, resume or synchronize; report only results.
 
@@ -31,6 +32,7 @@
 
 - Parsimony: design like a slowly growing plant, which grows only what it needs, in small steps that each pay for themselves, in code as in graphics. It is a guideline with exceptions, not a law. The rules below follow from it.
 - Solve problems at the most fundamental level. Before fixing a broken mechanism, ask whether it should exist at all or whether its underlying assumption is wrong, and present that option first; prefer removing or redefining it over patching call sites. Still check the refactoring against every use site. Judge existing code by the same standard: a mechanism that only serves an unneeded assumption is bad design, however well it implements that assumption.
+- Before refining an expensive mechanism, such as one that needs new protocol rules or network messages, have a fresh agent, even when a reviewer already knows the topic, compare the whole design with the simplest design without the mechanism, and name what the simplest design would lose and whether that loss matters. Reason: a reviewer who tests only the parts never questions the requirement they are built on.
 - Never resort to suboptimal code only because you speculate it might be useful in the future, for example to guard against a code path that doesn't exist.
 - Always try to eliminate code repetition, in proposals and in edits.
 - New code stays consistent with existing code: it follows the names, patterns and structure already in use for the same kind of thing, also across repositories.

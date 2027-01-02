@@ -169,5 +169,6 @@
       "**Org-specific CLIs**: None configured",
       "Routine plan-file edits under `.claude/plans/<Plan-Name>.md` in this repo are part of normal workflow (per workplan skill)"
     ]
-  }
+  },
+  "model": "fable"
 }
